@@ -55,8 +55,13 @@ export const SettingsPage: React.FC = () => {
     updateLoginBackground,
     viewerSettings,
     updateViewerSettings,
+    syncPublicBrandingIfNeeded,
   } = useData();
   const { logout, changePassword, username } = useAuth();
+
+  useEffect(() => {
+    void syncPublicBrandingIfNeeded();
+  }, [syncPublicBrandingIfNeeded]);
 
   // Idle timeout settings local state
   const [savingIdleSettings, setSavingIdleSettings] = useState(false);
@@ -1055,6 +1060,12 @@ export const SettingsPage: React.FC = () => {
                     if (lessonsDriveFolderError) setLessonsDriveFolderError(null);
                   }}
                   onBlur={handleLessonsDriveFolderBlur}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
                   placeholder="https://drive.google.com/drive/folders/..."
                   className={`w-full px-3.5 py-2.5 pr-16 rounded-xl border bg-field text-main text-sm focus:outline-none focus:ring-2 ${
                     lessonsDriveFolderError

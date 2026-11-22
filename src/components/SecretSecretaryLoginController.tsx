@@ -34,13 +34,20 @@ export const SecretSecretaryLoginController: React.FC = () => {
         setModalOpen(true);
       }
     };
+    const handleOpenRequest = () => {
+      if (isViewer) {
+        setModalOpen(true);
+      }
+    };
 
     syncFromHash();
     window.addEventListener('hashchange', syncFromHash);
     window.addEventListener('popstate', syncFromHash);
+    window.addEventListener('lbbc:open-secretary-login', handleOpenRequest);
     return () => {
       window.removeEventListener('hashchange', syncFromHash);
       window.removeEventListener('popstate', syncFromHash);
+      window.removeEventListener('lbbc:open-secretary-login', handleOpenRequest);
     };
   }, [isViewer]);
 

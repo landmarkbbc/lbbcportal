@@ -294,6 +294,7 @@ interface DataContextType {
   pendingLoadingParts: string[];
   collectionErrors: Record<string, string>;
   retryDataLoad: () => void;
+  syncPublicBrandingIfNeeded: () => Promise<void>;
 
   // Helper selectors
   assignableRoles: OutlineNode[];
@@ -387,6 +388,41 @@ function buildPublicBrandingPayload(appSettings: AppSettings, vSettings: ViewerS
   };
 }
 
+function isPublicBrandingOutOfSync(
+  current: PublicBranding,
+  exists: boolean,
+  desired: PublicBranding
+): boolean {
+  if (!exists) return true;
+  return (
+    current.churchName !== desired.churchName ||
+    current.churchLogo !== desired.churchLogo ||
+    (current.facebookLink || '') !== (desired.facebookLink || '') ||
+    (current.homeWelcomeLine || '') !== (desired.homeWelcomeLine || '') ||
+    (current.homeIntroText || '') !== (desired.homeIntroText || '') ||
+    (typeof current.heroBrightness === 'number'
+      ? clampHeroBrightness(current.heroBrightness)
+      : undefined) !== desired.heroBrightness ||
+    (typeof current.lessonsHeroBrightness === 'number'
+      ? clampHeroBrightness(current.lessonsHeroBrightness)
+      : undefined) !== desired.lessonsHeroBrightness ||
+    (current.lessonsDriveFolderLink || '') !== (desired.lessonsDriveFolderLink || '') ||
+    current.theme !== desired.theme ||
+    (current.colorScheme || DEFAULT_COLOR_SCHEME) !== desired.colorScheme ||
+    current.accentColor !== desired.accentColor ||
+    (current.clockStyle || 'digital') !== desired.clockStyle ||
+    (current.clockColor || 'white') !== desired.clockColor ||
+    current.weekStartDay !== desired.weekStartDay ||
+    current.timeFormat !== desired.timeFormat ||
+    current.showDailyVerse !== desired.showDailyVerse ||
+    (current.initialAccountCreated !== false) !== (desired.initialAccountCreated !== false) ||
+    current.viewerMode !== desired.viewerMode ||
+    current.viewerPasscodeConfigured !== desired.viewerPasscodeConfigured ||
+    current.viewerPasscodeVersion !== desired.viewerPasscodeVersion ||
+    normalizeIdleMinutes(current.viewerIdleMinutes, 30) !== desired.viewerIdleMinutes
+  );
+}
+
 const VIEWER_PREFS_STORAGE_KEY = 'lbbc_viewer_device_prefs_v1';
 
 interface ViewerDevicePrefs {
@@ -432,7 +468,17 @@ function saveViewerDevicePrefs(prefs: ViewerDevicePrefs): void {
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, role, isSecretary, isViewer, viewerUnlocked, publicBranding, publicBrandingExists, loginBackground } = useAuth();
+  const {
+    currentUser,
+    role,
+    isSecretary,
+    isViewer,
+    viewerUnlocked,
+    publicBranding,
+    publicBrandingLoading,
+    publicBrandingExists,
+    loginBackground,
+  } = useAuth();
 
   const [viewerPrefs, setViewerPrefs] = useState<ViewerDevicePrefs>(() => loadViewerDevicePrefs());
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
@@ -441,6 +487,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [publicBannerLoaded, setPublicBannerLoaded] = useState<boolean>(false);
   const [lessonsBannerImage, setLessonsBannerImage] = useState<string>('');
   const [publicLessonsBannerImage, setPublicLessonsBannerImage] = useState<string>('');
+  const [publicLessonsBannerLoaded, setPublicLessonsBannerLoaded] = useState<boolean>(false);
   const [nodes, setNodes] = useState<OutlineNode[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [peoplePublic, setPeoplePublic] = useState<PersonPublic[]>([]);
@@ -501,6 +548,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const hasSyncedPublicBrandingRef = React.useRef(false);
   const hasSyncedPeoplePublicRef = React.useRef(false);
+  const publicBrandingSyncInFlightRef = React.useRef<Promise<void> | null>(null);
 
   const markLoaded = useCallback((key: string) => {
     setLoadedCollections(prev => (prev[key] ? prev : { ...prev, [key]: true }));
@@ -525,6 +573,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoadedCollections({});
     setCollectionErrors({});
     setPublicBannerLoaded(false);
+    setPublicLessonsBannerLoaded(false);
     setSubscriptionEpoch(prev => prev + 1);
   }, []);
 
@@ -679,16 +728,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         setPublicLessonsBannerImage('');
       }
+      clearCollectionError('public_branding/lessons_banner');
+      setPublicLessonsBannerLoaded(true);
     }, (err: any) => {
       if (!active) return;
       console.warn('Public lessons banner snapshot fallback:', err);
       setPublicLessonsBannerImage('');
+      recordCollectionError('public_branding/lessons_banner', err);
+      setPublicLessonsBannerLoaded(true);
     });
     return () => {
       active = false;
       unsub();
     };
-  }, [subscriptionEpoch]);
+  }, [subscriptionEpoch, clearCollectionError, recordCollectionError]);
 
   // Sync collections strictly by role (Secretary = full access; Viewer = allowed read-only collections only when unlocked)
   useEffect(() => {
@@ -720,11 +773,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPortalLessons([]);
     };
 
+    if (!isSecretary) {
+      hasSyncedPublicBrandingRef.current = false;
+      hasSyncedPeoplePublicRef.current = false;
+    }
+
     if (!currentUser || (isViewer && !viewerUnlocked)) {
-      if (!currentUser) {
-        hasSyncedPublicBrandingRef.current = false;
-        hasSyncedPeoplePublicRef.current = false;
-      }
       clearAllRoleData();
       setSettings(defaultSettings);
       setCloudError(null);
@@ -1252,77 +1306,133 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [currentUser?.uid, role, isSecretary, isViewer, viewerUnlocked, subscriptionEpoch, markLoaded, clearCollectionError, recordCollectionError]);
 
-  // One-time safe sync of public_branding (creates/updates public_branding only, never touches settings/app)
+  const syncPublicBrandingIfNeeded = useCallback(async () => {
+    if (
+      !isSecretary ||
+      publicBrandingLoading ||
+      !publicBannerLoaded ||
+      !publicLessonsBannerLoaded ||
+      !loadedCollections.settings ||
+      !loadedCollections.banner ||
+      !loadedCollections.lessonsBanner ||
+      !loadedCollections.viewerSettings
+    ) {
+      return;
+    }
+
+    const settingsReadKey = `${APP_COLLECTIONS.settings.id}/app`;
+    const viewerCfgReadKey = `${APP_COLLECTIONS.viewer_settings.id}/config`;
+    if (settingsReadKey in collectionErrors || viewerCfgReadKey in collectionErrors) {
+      return;
+    }
+
+    if (publicBrandingSyncInFlightRef.current) {
+      await publicBrandingSyncInFlightRef.current;
+      return;
+    }
+
+    const runSync = async () => {
+      try {
+        const desired = buildPublicBrandingPayload(settings, viewerSettings);
+        const writes: Promise<void>[] = [];
+
+        if (isPublicBrandingOutOfSync(publicBranding, publicBrandingExists, desired)) {
+          writes.push(
+            setDoc(doc(db, 'public_branding', 'app'), sanitizeForFirestore(desired)).catch((err) => {
+              console.warn('Public branding sync warning:', err);
+            })
+          );
+        }
+
+        const bannerReadKey = `${APP_COLLECTIONS.settings.id}/banner`;
+        if (
+          !(bannerReadKey in collectionErrors) &&
+          !('public_branding/banner' in collectionErrors) &&
+          bannerImage !== publicBannerImage
+        ) {
+          writes.push(
+            setDoc(doc(db, 'public_branding', 'banner'), {
+              imageUrl: bannerImage,
+              updatedAt: new Date().toISOString()
+            }).catch((err) => {
+              console.warn('Public banner sync warning:', err);
+            })
+          );
+        }
+
+        const lessonsBannerReadKey = `${APP_COLLECTIONS.settings.id}/lessons_banner`;
+        if (
+          !(lessonsBannerReadKey in collectionErrors) &&
+          !('public_branding/lessons_banner' in collectionErrors) &&
+          lessonsBannerImage !== publicLessonsBannerImage
+        ) {
+          writes.push(
+            setDoc(doc(db, 'public_branding', 'lessons_banner'), {
+              imageUrl: lessonsBannerImage,
+              updatedAt: new Date().toISOString()
+            }).catch((err) => {
+              console.warn('Public lessons banner sync warning:', err);
+            })
+          );
+        }
+
+        if (writes.length > 0) {
+          await Promise.all(writes);
+        }
+      } finally {
+        publicBrandingSyncInFlightRef.current = null;
+      }
+    };
+
+    publicBrandingSyncInFlightRef.current = runSync();
+    await publicBrandingSyncInFlightRef.current;
+  }, [
+    isSecretary,
+    publicBrandingLoading,
+    publicBannerLoaded,
+    publicLessonsBannerLoaded,
+    loadedCollections.settings,
+    loadedCollections.banner,
+    loadedCollections.lessonsBanner,
+    loadedCollections.viewerSettings,
+    collectionErrors,
+    settings,
+    viewerSettings,
+    publicBranding,
+    publicBrandingExists,
+    bannerImage,
+    publicBannerImage,
+    lessonsBannerImage,
+    publicLessonsBannerImage,
+  ]);
+
+  // Self-heal public_branding on Secretary sign-in (writes public_branding only when fields differ, never touches settings/app or viewer_settings/config)
   useEffect(() => {
-    if (!isSecretary || !loadedCollections.settings || !loadedCollections.banner || !loadedCollections.viewerSettings) {
+    if (
+      !isSecretary ||
+      publicBrandingLoading ||
+      !publicBannerLoaded ||
+      !publicLessonsBannerLoaded ||
+      !loadedCollections.settings ||
+      !loadedCollections.banner ||
+      !loadedCollections.lessonsBanner ||
+      !loadedCollections.viewerSettings
+    ) {
       return;
     }
     if (hasSyncedPublicBrandingRef.current) return;
     hasSyncedPublicBrandingRef.current = true;
-
-    const desired = buildPublicBrandingPayload(settings, viewerSettings);
-    const needsBrandingWrite = !publicBrandingExists ||
-      publicBranding.churchName !== desired.churchName ||
-      publicBranding.churchLogo !== desired.churchLogo ||
-      (publicBranding.facebookLink || '') !== (desired.facebookLink || '') ||
-      (publicBranding.homeWelcomeLine || '') !== (desired.homeWelcomeLine || '') ||
-      (publicBranding.homeIntroText || '') !== (desired.homeIntroText || '') ||
-      (typeof publicBranding.heroBrightness === 'number'
-        ? clampHeroBrightness(publicBranding.heroBrightness)
-        : undefined) !== desired.heroBrightness ||
-      (typeof publicBranding.lessonsHeroBrightness === 'number'
-        ? clampHeroBrightness(publicBranding.lessonsHeroBrightness)
-        : undefined) !== desired.lessonsHeroBrightness ||
-      (publicBranding.lessonsDriveFolderLink || '') !== (desired.lessonsDriveFolderLink || '') ||
-      publicBranding.theme !== desired.theme ||
-      (publicBranding.colorScheme || DEFAULT_COLOR_SCHEME) !== desired.colorScheme ||
-      publicBranding.accentColor !== desired.accentColor ||
-      (publicBranding.clockStyle || 'digital') !== desired.clockStyle ||
-      (publicBranding.clockColor || 'white') !== desired.clockColor ||
-      publicBranding.weekStartDay !== desired.weekStartDay ||
-      publicBranding.timeFormat !== desired.timeFormat ||
-      publicBranding.showDailyVerse !== desired.showDailyVerse ||
-      publicBranding.viewerMode !== desired.viewerMode ||
-      publicBranding.viewerPasscodeConfigured !== desired.viewerPasscodeConfigured ||
-      publicBranding.viewerPasscodeVersion !== desired.viewerPasscodeVersion ||
-      normalizeIdleMinutes(publicBranding.viewerIdleMinutes, 30) !== desired.viewerIdleMinutes;
-
-    if (needsBrandingWrite) {
-      setDoc(doc(db, 'public_branding', 'app'), sanitizeForFirestore(desired)).catch((err) => {
-        console.warn('Public branding sync warning:', err);
-      });
-    }
-
-    if (bannerImage && bannerImage !== publicBannerImage) {
-      setDoc(doc(db, 'public_branding', 'banner'), {
-        imageUrl: bannerImage,
-        updatedAt: new Date().toISOString()
-      }).catch((err) => {
-        console.warn('Public banner sync warning:', err);
-      });
-    }
-
-    if (lessonsBannerImage && lessonsBannerImage !== publicLessonsBannerImage) {
-      setDoc(doc(db, 'public_branding', 'lessons_banner'), {
-        imageUrl: lessonsBannerImage,
-        updatedAt: new Date().toISOString()
-      }).catch((err) => {
-        console.warn('Public lessons banner sync warning:', err);
-      });
-    }
+    void syncPublicBrandingIfNeeded();
   }, [
     isSecretary,
+    publicBrandingLoading,
+    publicBannerLoaded,
+    publicLessonsBannerLoaded,
     loadedCollections.settings,
     loadedCollections.banner,
+    loadedCollections.lessonsBanner,
     loadedCollections.viewerSettings,
-    settings,
-    viewerSettings,
-    publicBrandingExists,
-    publicBranding,
-    bannerImage,
-    publicBannerImage,
-    lessonsBannerImage,
-    publicLessonsBannerImage
+    syncPublicBrandingIfNeeded,
   ]);
 
   // One-time safe build of people_public from existing members (creates missing docs in people_public only, never touches people)
@@ -1369,8 +1479,53 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!isSecretary) return;
 
     await executeServerConfirmedWrite('Update Church Settings', 'settings/app', async () => {
+      let baseSettings = settings;
+      if (!loadedCollections.settings) {
+        try {
+          const appSnap = await getDoc(doc(db, 'settings', 'app'));
+          if (appSnap.exists()) {
+            const data = appSnap.data() as any;
+            const normalized = normalizeAppearance(data?.theme, data?.colorScheme);
+            baseSettings = {
+              ...defaultSettings,
+              ...data,
+              theme: normalized.theme,
+              colorScheme: normalized.colorScheme,
+              accentColor: normalizeAccentColor(data?.accentColor, 'red'),
+            };
+          }
+        } catch {
+          // Proceed with loaded state
+        }
+      }
+
+      let activeViewerSettings = viewerSettings;
+      if (!loadedCollections.viewerSettings) {
+        try {
+          const cfgSnap = await getDoc(doc(db, 'viewer_settings', 'config'));
+          if (cfgSnap.exists()) {
+            const data = cfgSnap.data() as Partial<ViewerSettings>;
+            activeViewerSettings = {
+              mode: data.mode === 'open' ? 'open' : 'passcode',
+              passcode: typeof data.passcode === 'string' ? data.passcode : '',
+              passcodeVersion: typeof data.passcodeVersion === 'number' ? data.passcodeVersion : 1,
+              passcodeKind: data.passcodeKind === 'custom'
+                ? 'custom'
+                : data.passcodeKind === 'random'
+                  ? 'random'
+                  : undefined,
+              secretaryIdleMinutes: normalizeIdleMinutes(data.secretaryIdleMinutes, 60),
+              viewerIdleMinutes: normalizeIdleMinutes(data.viewerIdleMinutes, 30),
+              updatedAt: data.updatedAt
+            };
+          }
+        } catch {
+          // Proceed with loaded state
+        }
+      }
+
       const updated = {
-        ...settings,
+        ...baseSettings,
         ...newSettings,
         updatedAt: new Date().toISOString()
       };
@@ -1378,7 +1533,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       batch.set(doc(db, 'settings', 'app'), sanitizeForFirestore(updated), { merge: true });
       batch.set(
         doc(db, 'public_branding', 'app'),
-        sanitizeForFirestore(buildPublicBrandingPayload(updated, viewerSettings))
+        sanitizeForFirestore(buildPublicBrandingPayload(updated, activeViewerSettings))
       );
       await batch.commit();
     });
@@ -1466,11 +1621,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     await executeServerConfirmedWrite('Update Security & Viewer Settings', 'viewer_settings/config', async () => {
+      let activeSettings = settings;
+      if (!loadedCollections.settings) {
+        try {
+          const appSnap = await getDoc(doc(db, 'settings', 'app'));
+          if (appSnap.exists()) {
+            const data = appSnap.data() as any;
+            const normalized = normalizeAppearance(data?.theme, data?.colorScheme);
+            activeSettings = {
+              ...defaultSettings,
+              ...data,
+              theme: normalized.theme,
+              colorScheme: normalized.colorScheme,
+              accentColor: normalizeAccentColor(data?.accentColor, 'red'),
+            };
+          }
+        } catch {
+          // Proceed with loaded state
+        }
+      }
+
       const batch = writeBatch(db);
       batch.set(doc(db, 'viewer_settings', 'config'), sanitizeForFirestore(nextViewerSettings));
       batch.set(
         doc(db, 'public_branding', 'app'),
-        sanitizeForFirestore(buildPublicBrandingPayload(settings, nextViewerSettings))
+        sanitizeForFirestore(buildPublicBrandingPayload(activeSettings, nextViewerSettings))
       );
       await batch.commit();
     });
@@ -3408,6 +3583,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pendingLoadingParts,
     collectionErrors,
     retryDataLoad,
+    syncPublicBrandingIfNeeded,
 
     assignableRoles,
   };

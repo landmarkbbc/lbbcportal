@@ -205,7 +205,8 @@ export function validateLessonsDriveFolderUrl(rawUrl: string): {
       error: 'Google Drive folder link cannot contain spaces.',
     };
   }
-  if (trimmed.length > PORTAL_LESSON_URL_MAX) {
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  if (candidate.length > PORTAL_LESSON_URL_MAX) {
     return {
       valid: false,
       normalized: trimmed,
@@ -213,7 +214,7 @@ export function validateLessonsDriveFolderUrl(rawUrl: string): {
     };
   }
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(candidate);
     if (parsed.protocol !== 'https:') {
       return {
         valid: false,
@@ -221,14 +222,15 @@ export function validateLessonsDriveFolderUrl(rawUrl: string): {
         error: 'Link must use https://.',
       };
     }
-    if (parsed.hostname.toLowerCase() !== 'drive.google.com') {
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'drive.google.com' && host !== 'www.drive.google.com' && host !== 'docs.google.com') {
       return {
         valid: false,
         normalized: trimmed,
         error: 'Please enter a valid Google Drive link starting with https://drive.google.com/.',
       };
     }
-    return { valid: true, normalized: trimmed };
+    return { valid: true, normalized: candidate };
   } catch {
     return {
       valid: false,

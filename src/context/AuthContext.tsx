@@ -10,7 +10,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, getDocFromServer, setDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
-import { AppSettings, LoginBackgroundConfig, PublicBranding, UserRole } from '../types';
+import { AppSettings, LoginBackgroundConfig, PublicBranding, UserRole, ViewerSettings } from '../types';
 import {
   DEFAULT_LOGIN_BACKGROUND,
   clampHeroBrightness,
@@ -161,6 +161,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const authEventSeqRef = useRef(0);
   const anonSignInInFlightRef = useRef<Promise<User> | null>(null);
+  const transitioningAccessRef = useRef(false);
   const secretaryWorkspaceActiveRef = useRef(secretaryWorkspaceActive);
   secretaryWorkspaceActiveRef.current = secretaryWorkspaceActive;
 
@@ -252,6 +253,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      if (transitioningAccessRef.current) return;
       const seq = ++authEventSeqRef.current;
 
       if (!user) {
@@ -581,6 +583,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const writeViewerPasscodeUnlock = async (
+    user: User,
+    code: string,
+    passcodeVersion: number
+  ): Promise<ViewerUnlockRecord> => {
+    const unlockPayload: ViewerUnlockRecord = {
+      code,
+      passcodeVersion,
+      updatedAt: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'viewer_unlocks', user.uid), unlockPayload);
+    return unlockPayload;
+  };
+
   const enterViewerWithPasscode = async (rawCode: string) => {
     setAuthError(null);
     const code = rawCode.trim();
@@ -594,14 +610,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setViewerPasscodeSubmitting(true);
     try {
       const user = await ensureAnonymousSignIn();
-      const unlockPayload = {
-        code,
-        passcodeVersion: publicBranding.viewerPasscodeVersion || 1,
-        updatedAt: new Date().toISOString(),
-      };
-
+      let unlockPayload: ViewerUnlockRecord;
       try {
-        await setDoc(doc(db, 'viewer_unlocks', user.uid), unlockPayload);
+        unlockPayload = await writeViewerPasscodeUnlock(
+          user,
+          code,
+          publicBranding.viewerPasscodeVersion || 1
+        );
       } catch (err: any) {
         setCheckedUnlockUid(user.uid);
         const errCode = err?.code || '';
@@ -625,9 +640,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    transitioningAccessRef.current = true;
     setIsTransitioningAccess(true);
     setLoading(true);
+    let logoutViewerMode: 'open' | 'passcode' | null = null;
+    let logoutPasscode: string | null = null;
+    let logoutPasscodeVersion = publicBranding.viewerPasscodeVersion || 1;
     try {
+      const prevUser = auth.currentUser;
+      const wasSecretary = Boolean(prevUser && !prevUser.isAnonymous);
+
+      // Read viewer access settings in-memory before signing out (never persist to localStorage)
+      if (wasSecretary) {
+        try {
+          let cfgSnap;
+          try {
+            cfgSnap = await getDocFromServer(doc(db, 'viewer_settings', 'config'));
+          } catch {
+            cfgSnap = await getDoc(doc(db, 'viewer_settings', 'config'));
+          }
+          if (cfgSnap.exists()) {
+            const cfg = cfgSnap.data() as Partial<ViewerSettings>;
+            logoutViewerMode = cfg.mode === 'open' ? 'open' : 'passcode';
+            logoutPasscodeVersion = typeof cfg.passcodeVersion === 'number' ? cfg.passcodeVersion : 1;
+            if (logoutViewerMode === 'passcode' && typeof cfg.passcode === 'string' && /^\d{6}$/.test(cfg.passcode)) {
+              logoutPasscode = cfg.passcode;
+            }
+          }
+        } catch {
+          // Fall back gracefully if offline
+        }
+      }
+
       authEventSeqRef.current++;
       writeSessionFlag(SESSION_WORKSPACE_KEY, false);
       writeSessionFlag(SESSION_WELCOME_KEY, true);
@@ -640,18 +684,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthError(null);
       setAnonymousAuthDisabled(false);
 
+      if (typeof window !== 'undefined') {
+        try {
+          const cleanUrl = `${window.location.pathname || '/'}${window.location.search || ''}#/`;
+          if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== cleanUrl) {
+            window.history.replaceState(null, '', cleanUrl);
+          }
+        } catch {
+          // Ignore history errors cleanly
+        }
+      }
+
       await signOut(auth);
+
+      let latestBrandingMode: 'open' | 'passcode' = publicBranding.viewerMode;
+      try {
+        const brandSnap = await getDocFromServer(doc(db, 'public_branding', 'app'));
+        applyBrandingSnapshot(brandSnap.exists(), brandSnap.data() as Partial<PublicBranding> | undefined);
+        if (brandSnap.exists()) {
+          const rawBrand = brandSnap.data() as Partial<PublicBranding>;
+          latestBrandingMode = rawBrand.viewerMode === 'open' ? 'open' : 'passcode';
+          if (typeof rawBrand.viewerPasscodeVersion === 'number' && !logoutPasscode) {
+            logoutPasscodeVersion = rawBrand.viewerPasscodeVersion;
+          }
+        }
+      } catch {
+        // Keep existing snapshot if offline
+      }
+
+      const resolvedMode = logoutViewerMode ?? latestBrandingMode;
 
       try {
         const anonUser = await ensureAnonymousSignIn();
-        if (publicBranding.viewerMode === 'passcode') {
-          try {
-            const snap = await getDocFromServer(doc(db, 'viewer_unlocks', anonUser.uid));
-            setViewerUnlockRecord(snap.exists() ? (snap.data() as ViewerUnlockRecord) : null);
-          } catch {
-            setViewerUnlockRecord(null);
+        if (resolvedMode === 'passcode') {
+          if (logoutPasscode) {
+            try {
+              const unlockPayload = await writeViewerPasscodeUnlock(
+                anonUser,
+                logoutPasscode,
+                logoutPasscodeVersion
+              );
+              setViewerUnlockRecord(unlockPayload);
+              setViewerUnlockError(null);
+              setCheckedUnlockUid(anonUser.uid);
+            } catch {
+              // Last resort: fall back to the code screen if automatic unlock fails
+              setViewerUnlockRecord(null);
+              setCheckedUnlockUid(anonUser.uid);
+            }
+          } else {
+            try {
+              const snap = await getDocFromServer(doc(db, 'viewer_unlocks', anonUser.uid));
+              setViewerUnlockRecord(snap.exists() ? (snap.data() as ViewerUnlockRecord) : null);
+            } catch {
+              setViewerUnlockRecord(null);
+            }
+            setCheckedUnlockUid(anonUser.uid);
           }
-          setCheckedUnlockUid(anonUser.uid);
         }
         setRole('viewer');
         setCurrentUser(anonUser);
@@ -664,6 +753,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.error('Logout error:', err);
     } finally {
+      logoutPasscode = null;
+      transitioningAccessRef.current = false;
       setIsTransitioningAccess(false);
     }
   };

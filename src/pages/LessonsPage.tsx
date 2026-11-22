@@ -10,6 +10,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { clampHeroBrightness } from '../lib/brandingCache';
 import { formatDate } from '../lib/dateTime';
@@ -79,6 +80,7 @@ function getLessonSearchText(lesson: PortalLesson): string {
 }
 
 export const LessonsPage: React.FC = () => {
+  const { isViewer, publicBranding } = useAuth();
   const {
     settings,
     lessonsBannerImage,
@@ -89,15 +91,19 @@ export const LessonsPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAST_PAGE_SIZE);
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({});
+  const [searchExpandedYears, setSearchExpandedYears] = useState<Record<string, boolean>>({});
   const [expandedReadIds, setExpandedReadIds] = useState<Record<string, boolean>>({});
   const [textSize, setTextSize] = useState<LessonTextSize>(loadStoredLessonTextSize);
 
   const effectiveBrightness = clampHeroBrightness(settings.lessonsHeroBrightness);
+  const rawFolderLink = isViewer
+    ? (publicBranding.lessonsDriveFolderLink || settings.lessonsDriveFolderLink || '')
+    : (settings.lessonsDriveFolderLink || '');
 
   const browseFolderUrl = useMemo(() => {
-    const check = validateLessonsDriveFolderUrl(settings.lessonsDriveFolderLink || '');
+    const check = validateLessonsDriveFolderUrl(rawFolderLink);
     return check.valid && check.normalized ? getSafeHttpsUrl(check.normalized) || '' : '';
-  }, [settings.lessonsDriveFolderLink]);
+  }, [rawFolderLink]);
 
   const sortedLessons = useMemo(() => {
     return [...portalLessons].sort((a, b) => {
@@ -145,21 +151,24 @@ export const LessonsPage: React.FC = () => {
     return groups;
   }, [visiblePastLessons]);
 
-  const newestPastYear = groupedPastByYear[0]?.year || '';
   const hasMorePast = filteredPastLessons.length > visiblePastLessons.length;
 
   const isYearExpanded = (year: string): boolean => {
     if (normalizedQuery) {
-      return expandedYears[year] ?? true;
+      return searchExpandedYears[year] ?? true;
     }
-    if (expandedYears[year] !== undefined) {
-      return expandedYears[year];
-    }
-    return year === newestPastYear;
+    return Boolean(expandedYears[year]);
   };
 
   const toggleYear = (year: string) => {
     const currentlyOpen = isYearExpanded(year);
+    if (normalizedQuery) {
+      setSearchExpandedYears(prev => ({
+        ...prev,
+        [year]: !currentlyOpen,
+      }));
+      return;
+    }
     setExpandedYears(prev => ({
       ...prev,
       [year]: !currentlyOpen,
@@ -186,6 +195,7 @@ export const LessonsPage: React.FC = () => {
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
+    setSearchExpandedYears({});
     setVisibleCount(PAST_PAGE_SIZE);
   };
 
@@ -200,7 +210,7 @@ export const LessonsPage: React.FC = () => {
           className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg text-sm font-semibold shadow-sm transition-colors"
         >
           <FolderOpen className="w-4 h-4 shrink-0" />
-          <span>Browse all lessons in Google Drive</span>
+          <span>Browse All Lessons</span>
           <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-85" />
         </a>
       </div>
@@ -255,8 +265,6 @@ export const LessonsPage: React.FC = () => {
 
       {/* Main Content */}
       <div className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
-        {browseFolderUrl && renderBrowseDriveButton()}
-
         {dataLoading.portalLessons && sortedLessons.length === 0 ? (
           <div className="viewer-card p-10 flex flex-col items-center justify-center gap-3 text-sec">
             <Spinner size="md" variant="accent" />

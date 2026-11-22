@@ -10,6 +10,7 @@ import {
   Shield,
   Users,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { ViewerPasscodeKind } from '../types';
 import { ConfirmModal } from './ConfirmModal';
@@ -42,6 +43,7 @@ function isEasyToGuessPasscode(code: string): boolean {
 }
 
 export const ViewerAccessSettingsSection: React.FC = () => {
+  const { publicBranding, publicBrandingExists } = useAuth();
   const {
     viewerSettings,
     updateViewerSettings,
@@ -83,7 +85,13 @@ export const ViewerAccessSettingsSection: React.FC = () => {
     if (savingViewerSettings) return;
     setPasscodeError(null);
     setPendingOpenSwitchKind(null);
-    if (viewerSettings.mode === 'open') return;
+    const expectedVersion = typeof viewerSettings.passcodeVersion === 'number' ? viewerSettings.passcodeVersion : 1;
+    const publicOpenInSync =
+      publicBrandingExists &&
+      publicBranding.viewerMode === 'open' &&
+      publicBranding.viewerPasscodeConfigured === hasValidPasscode &&
+      publicBranding.viewerPasscodeVersion === expectedVersion;
+    if (viewerSettings.mode === 'open' && publicOpenInSync) return;
     setSavingViewerSettings(true);
     try {
       await updateViewerSettings({ mode: 'open' });
@@ -103,7 +111,13 @@ export const ViewerAccessSettingsSection: React.FC = () => {
     }
 
     setPendingOpenSwitchKind(null);
-    if (viewerSettings.mode === 'passcode' && savedChoice === kind) {
+    const expectedVersion = typeof viewerSettings.passcodeVersion === 'number' ? viewerSettings.passcodeVersion : 1;
+    const publicPasscodeInSync =
+      publicBrandingExists &&
+      publicBranding.viewerMode === 'passcode' &&
+      publicBranding.viewerPasscodeConfigured === hasValidPasscode &&
+      publicBranding.viewerPasscodeVersion === expectedVersion;
+    if (viewerSettings.mode === 'passcode' && savedChoice === kind && publicPasscodeInSync) {
       return;
     }
 

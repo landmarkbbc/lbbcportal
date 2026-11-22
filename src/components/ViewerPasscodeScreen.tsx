@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { KeyRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { normalizeAccentColor } from '../lib/brandingCache';
 
@@ -273,6 +274,21 @@ export const ViewerPasscodeScreen: React.FC = () => {
           />
         </div>
       )}
+
+      {/* Subtle Secretary login trigger in bottom-right corner */}
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent('lbbc:open-secretary-login'))}
+        title="Secretary login"
+        aria-label="Secretary login"
+        className={`fixed bottom-4 right-4 z-20 p-2 rounded-full opacity-35 hover:opacity-95 focus-visible:opacity-95 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-base)] ${
+          hasImage
+            ? 'text-slate-700 hover:bg-slate-100 md:bg-white/80 md:backdrop-blur-xs md:shadow-xs md:hover:bg-white'
+            : 'text-slate-700 hover:bg-slate-100'
+        }`}
+      >
+        <KeyRound className="w-4 h-4" />
+      </button>
     </div>
   );
 };
