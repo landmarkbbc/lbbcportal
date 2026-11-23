@@ -13,11 +13,14 @@ import { auth, db } from '../lib/firebase';
 import { AppSettings, LoginBackgroundConfig, PublicBranding, UserRole, ViewerSettings } from '../types';
 import {
   DEFAULT_LOGIN_BACKGROUND,
+  DEFAULT_PASTORS_HEART_IMAGE_FOCUS,
   clampHeroBrightness,
   isValidChurchLogo,
   isValidChurchName,
   normalizeAccentColor,
+  normalizeHomeHeroTitle,
   normalizeLoginBackground,
+  normalizePastorsHeartFocus,
   readCachedBranding,
   readCachedLoginBackground,
   saveCachedBranding,
@@ -28,9 +31,11 @@ import { DEFAULT_COLOR_SCHEME, DEFAULT_THEME_ID, normalizeAppearance } from '../
 export const DEFAULT_PUBLIC_BRANDING: PublicBranding = {
   churchName: 'Our Church',
   churchLogo: '',
+  homeHeroTitle: '',
   homeWelcomeLine: '',
   homeIntroText: '',
   lessonsDriveFolderLink: '',
+  pastorsHeartImageFocus: DEFAULT_PASTORS_HEART_IMAGE_FOCUS,
   accentColor: 'red',
   theme: DEFAULT_THEME_ID,
   colorScheme: DEFAULT_COLOR_SCHEME,
@@ -183,6 +188,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...rawData,
         churchName: safeChurchName,
         churchLogo: safeChurchLogo,
+        homeHeroTitle: normalizeHomeHeroTitle(rawData.homeHeroTitle),
         homeWelcomeLine: typeof rawData.homeWelcomeLine === 'string' ? rawData.homeWelcomeLine : '',
         homeIntroText: typeof rawData.homeIntroText === 'string' ? rawData.homeIntroText : '',
         heroBrightness: typeof rawData.heroBrightness === 'number'
@@ -194,6 +200,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lessonsDriveFolderLink: typeof rawData.lessonsDriveFolderLink === 'string'
           ? rawData.lessonsDriveFolderLink
           : '',
+        pastorsHeartImageFocus: normalizePastorsHeartFocus(rawData.pastorsHeartImageFocus),
         accentColor: safeAccentColor,
         theme: normalizedAppearance.theme,
         colorScheme: normalizedAppearance.colorScheme,

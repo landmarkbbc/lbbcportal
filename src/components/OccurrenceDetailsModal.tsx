@@ -12,7 +12,8 @@ import {
   CheckSquare,
   CheckCircle2,
   Circle,
-  Repeat
+  Repeat,
+  EyeOff
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -147,6 +148,12 @@ export const OccurrenceDetailsModal: React.FC<OccurrenceDetailsModalProps> = ({
                 {occurrence.isCancelled && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400">
                     Cancelled for this date
+                  </span>
+                )}
+                {!isViewer && occurrence.type === 'event' && underlyingEvent?.showOnViewer === false && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800/80">
+                    <EyeOff className="w-3 h-3 shrink-0" />
+                    <span>Hidden from Viewer</span>
                   </span>
                 )}
               </div>

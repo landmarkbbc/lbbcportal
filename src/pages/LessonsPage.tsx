@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronDown,
@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { clampHeroBrightness } from '../lib/brandingCache';
+import { useHeroParallax } from '../lib/useHeroParallax';
 import { formatDate } from '../lib/dateTime';
 import {
   getGoogleDriveDownloadUrl,
@@ -217,21 +218,32 @@ export const LessonsPage: React.FC = () => {
     );
   };
 
+  const heroRef = useRef<HTMLElement | null>(null);
+  const heroMediaRef = useRef<HTMLDivElement | null>(null);
+  useHeroParallax(heroRef, heroMediaRef, Boolean(lessonsBannerImage));
+
   return (
     <div className="motion-page-enter">
       {/* Full-width edge-to-edge hero directly below header (no dark overlay) */}
       <section
+        ref={heroRef}
         aria-label="Sunday School Corner"
         className="relative w-full min-h-[40svh] md:min-h-[48svh] flex flex-col items-center justify-center overflow-hidden select-none"
       >
         {lessonsBannerImage ? (
-          <img
-            src={lessonsBannerImage}
-            alt="Sunday School Corner"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover object-center"
-            style={{ filter: `brightness(${effectiveBrightness}%)` }}
-          />
+          <div
+            ref={heroMediaRef}
+            aria-hidden="true"
+            className="absolute -top-[24%] -bottom-[24%] inset-x-0 pointer-events-none will-change-transform"
+          >
+            <img
+              src={lessonsBannerImage}
+              alt="Sunday School Corner"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center"
+              style={{ filter: `brightness(${effectiveBrightness}%)` }}
+            />
+          </div>
         ) : (
           <div
             aria-hidden="true"

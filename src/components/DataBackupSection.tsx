@@ -18,8 +18,17 @@ import {
   formatBackupDateTime,
   getLastBackupTimestamp,
 } from '../lib/backupExport';
+import { CollapsibleSettingsCard } from './CollapsibleSettingsCard';
 
-export const DataBackupSection: React.FC = () => {
+interface DataBackupSectionProps {
+  isOpen?: boolean;
+  onToggle?: () => void;
+}
+
+export const DataBackupSection: React.FC<DataBackupSectionProps> = ({
+  isOpen = true,
+  onToggle = () => {},
+}) => {
   const { settings, trackBusyOperation } = useData();
   const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => getLastBackupTimestamp());
@@ -60,19 +69,21 @@ export const DataBackupSection: React.FC = () => {
   return (
     <>
       {/* Data Management & Backup */}
-      <div className="bg-surface rounded-2xl border border-subtle shadow-card p-6 space-y-4">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <h2 className="text-base font-semibold text-main flex items-center gap-2">
-            <Database className="w-4 h-4 text-accent" />
-            <span>Data Management & Backup</span>
-          </h2>
-          {backupResult && (
+      <CollapsibleSettingsCard
+        id="data-backup"
+        title="Data Management & Backup"
+        icon={<Database className="w-4 h-4 text-accent" />}
+        isOpen={isOpen}
+        onToggle={onToggle}
+        headerRight={
+          backupResult ? (
             <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800 motion-notice-in">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Backup file downloaded</span>
             </span>
-          )}
-        </div>
+          ) : undefined
+        }
+      >
 
         <p className="text-xs text-sec leading-relaxed max-w-2xl">
           Export a complete offline JSON backup of everything the app stores—members, ministries outline, regular services and activities, service overrides, calendar events, event templates, categories, schedules, roster assignments, church settings, tasks, task categories, quick notes, message templates, sent reminders, visitors, visitor settings, Forerunner lessons/settings/assets/bulletins, viewer access settings, and viewer notes.
@@ -148,7 +159,7 @@ export const DataBackupSection: React.FC = () => {
             </button>
           )}
         </div>
-      </div>
+      </CollapsibleSettingsCard>
 
       {/* Backup Summary Popup */}
       {summaryOpen && backupResult && (

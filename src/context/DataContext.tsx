@@ -76,7 +76,13 @@ import {
   PORTAL_LESSON_BODY_HTML_MAX,
   PORTAL_LESSON_SOURCE_ID_MAX
 } from '../lib/portalLessons';
-import { clampHeroBrightness, clampLoginDimming } from '../lib/brandingCache';
+import {
+  clampHeroBrightness,
+  clampLoginDimming,
+  DEFAULT_PASTORS_HEART_IMAGE_FOCUS,
+  normalizeHomeHeroTitle,
+  normalizePastorsHeartFocus
+} from '../lib/brandingCache';
 
 import { getNextPeriodDateRange, toDateString } from '../lib/dateTime';
 
@@ -120,6 +126,8 @@ interface DataContextType {
   updateBannerImage: (imageUrl: string) => Promise<void>;
   lessonsBannerImage: string;
   updateLessonsBannerImage: (imageUrl: string) => Promise<void>;
+  pastorsHeartImage: string;
+  updatePastorsHeartImage: (imageUrl: string) => Promise<void>;
   loginBackground: LoginBackgroundConfig;
   updateLoginBackground: (updates: Partial<LoginBackgroundConfig>) => Promise<void>;
   saveStatus: SaveStatus;
@@ -307,8 +315,10 @@ const defaultSettings: AppSettings = {
   facebookLink: '',
   messengerChatLink: '',
   aiStudioLink: '',
+  homeHeroTitle: '',
   homeWelcomeLine: '',
   homeIntroText: '',
+  pastorsHeartImageFocus: DEFAULT_PASTORS_HEART_IMAGE_FOCUS,
   clockStyle: 'digital',
   clockColor: 'white',
   showDailyVerse: true,
@@ -362,6 +372,7 @@ function buildPublicBrandingPayload(appSettings: AppSettings, vSettings: ViewerS
     churchName: appSettings.churchName || 'Our Church',
     churchLogo: appSettings.churchLogo || '',
     facebookLink: appSettings.facebookLink || '',
+    homeHeroTitle: normalizeHomeHeroTitle(appSettings.homeHeroTitle),
     homeWelcomeLine: appSettings.homeWelcomeLine || '',
     homeIntroText: appSettings.homeIntroText || '',
     ...(typeof appSettings.heroBrightness === 'number'
@@ -371,6 +382,7 @@ function buildPublicBrandingPayload(appSettings: AppSettings, vSettings: ViewerS
       ? { lessonsHeroBrightness: clampHeroBrightness(appSettings.lessonsHeroBrightness) }
       : {}),
     lessonsDriveFolderLink: appSettings.lessonsDriveFolderLink || '',
+    pastorsHeartImageFocus: normalizePastorsHeartFocus(appSettings.pastorsHeartImageFocus),
     theme: normalized.theme,
     colorScheme: normalized.colorScheme,
     accentColor: normalizeAccentColor(appSettings.accentColor, 'red'),
@@ -398,6 +410,7 @@ function isPublicBrandingOutOfSync(
     current.churchName !== desired.churchName ||
     current.churchLogo !== desired.churchLogo ||
     (current.facebookLink || '') !== (desired.facebookLink || '') ||
+    normalizeHomeHeroTitle(current.homeHeroTitle) !== normalizeHomeHeroTitle(desired.homeHeroTitle) ||
     (current.homeWelcomeLine || '') !== (desired.homeWelcomeLine || '') ||
     (current.homeIntroText || '') !== (desired.homeIntroText || '') ||
     (typeof current.heroBrightness === 'number'
@@ -407,6 +420,7 @@ function isPublicBrandingOutOfSync(
       ? clampHeroBrightness(current.lessonsHeroBrightness)
       : undefined) !== desired.lessonsHeroBrightness ||
     (current.lessonsDriveFolderLink || '') !== (desired.lessonsDriveFolderLink || '') ||
+    normalizePastorsHeartFocus(current.pastorsHeartImageFocus) !== normalizePastorsHeartFocus(desired.pastorsHeartImageFocus) ||
     current.theme !== desired.theme ||
     (current.colorScheme || DEFAULT_COLOR_SCHEME) !== desired.colorScheme ||
     current.accentColor !== desired.accentColor ||
@@ -488,6 +502,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [lessonsBannerImage, setLessonsBannerImage] = useState<string>('');
   const [publicLessonsBannerImage, setPublicLessonsBannerImage] = useState<string>('');
   const [publicLessonsBannerLoaded, setPublicLessonsBannerLoaded] = useState<boolean>(false);
+  const [pastorsHeartImage, setPastorsHeartImage] = useState<string>('');
+  const [publicPastorsHeartImage, setPublicPastorsHeartImage] = useState<string>('');
+  const [publicPastorsHeartLoaded, setPublicPastorsHeartLoaded] = useState<boolean>(false);
   const [nodes, setNodes] = useState<OutlineNode[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [peoplePublic, setPeoplePublic] = useState<PersonPublic[]>([]);
@@ -574,6 +591,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCollectionErrors({});
     setPublicBannerLoaded(false);
     setPublicLessonsBannerLoaded(false);
+    setPublicPastorsHeartLoaded(false);
     setSubscriptionEpoch(prev => prev + 1);
   }, []);
 
@@ -743,6 +761,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [subscriptionEpoch, clearCollectionError, recordCollectionError]);
 
+  // Sync public Pastor's Heart image independently so Viewers can display it cleanly
+  useEffect(() => {
+    let active = true;
+    const unsub = onSnapshot(doc(db, 'public_branding', 'pastors_heart'), (snap) => {
+      if (!active) return;
+      if (snap.exists()) {
+        const data = snap.data();
+        setPublicPastorsHeartImage(data?.imageUrl || data?.dataUrl || '');
+      } else {
+        setPublicPastorsHeartImage('');
+      }
+      clearCollectionError('public_branding/pastors_heart');
+      setPublicPastorsHeartLoaded(true);
+    }, (err: any) => {
+      if (!active) return;
+      console.warn("Public Pastor's Heart image snapshot fallback:", err);
+      setPublicPastorsHeartImage('');
+      recordCollectionError('public_branding/pastors_heart', err);
+      setPublicPastorsHeartLoaded(true);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [subscriptionEpoch, clearCollectionError, recordCollectionError]);
+
   // Sync collections strictly by role (Secretary = full access; Viewer = allowed read-only collections only when unlocked)
   useEffect(() => {
     const clearAllRoleData = () => {
@@ -766,6 +810,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setVisitors([]);
       setBannerImage('');
       setLessonsBannerImage('');
+      setPastorsHeartImage('');
       setViewerSettings(defaultViewerSettings);
       setViewerNotes([]);
       setAnnouncements([]);
@@ -981,6 +1026,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       markLoaded('settings');
       markLoaded('banner');
       markLoaded('lessonsBanner');
+      markLoaded('pastorsHeartBanner');
       markLoaded('categories');
       markLoaded('messageTemplates');
       markLoaded('sentReminders');
@@ -1017,6 +1063,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setSettings({
             ...defaultSettings,
             ...data,
+            homeHeroTitle: normalizeHomeHeroTitle(data.homeHeroTitle),
+            pastorsHeartImageFocus: normalizePastorsHeartFocus(data.pastorsHeartImageFocus),
             theme: normalized.theme,
             colorScheme: normalized.colorScheme,
             accentColor: safeAccent,
@@ -1063,6 +1111,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       },
       () => setLessonsBannerImage('')
+    );
+
+    attachResilientSnapshot(
+      'pastorsHeartBanner',
+      `${APP_COLLECTIONS.settings.id}/pastors_heart`,
+      (onNext, onErr) => onSnapshot(doc(db, APP_COLLECTIONS.settings.id, 'pastors_heart'), onNext, onErr),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          setPastorsHeartImage(data?.imageUrl || data?.dataUrl || '');
+        } else {
+          setPastorsHeartImage('');
+        }
+      },
+      () => setPastorsHeartImage('')
     );
 
     attachResilientSnapshot(
@@ -1312,9 +1375,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       publicBrandingLoading ||
       !publicBannerLoaded ||
       !publicLessonsBannerLoaded ||
+      !publicPastorsHeartLoaded ||
       !loadedCollections.settings ||
       !loadedCollections.banner ||
       !loadedCollections.lessonsBanner ||
+      !loadedCollections.pastorsHeartBanner ||
       !loadedCollections.viewerSettings
     ) {
       return;
@@ -1376,6 +1441,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
 
+        const pastorsHeartReadKey = `${APP_COLLECTIONS.settings.id}/pastors_heart`;
+        if (
+          !(pastorsHeartReadKey in collectionErrors) &&
+          !('public_branding/pastors_heart' in collectionErrors) &&
+          pastorsHeartImage !== publicPastorsHeartImage
+        ) {
+          writes.push(
+            setDoc(doc(db, 'public_branding', 'pastors_heart'), {
+              imageUrl: pastorsHeartImage,
+              updatedAt: new Date().toISOString()
+            }).catch((err) => {
+              console.warn("Public Pastor's Heart image sync warning:", err);
+            })
+          );
+        }
+
         if (writes.length > 0) {
           await Promise.all(writes);
         }
@@ -1391,9 +1472,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     publicBrandingLoading,
     publicBannerLoaded,
     publicLessonsBannerLoaded,
+    publicPastorsHeartLoaded,
     loadedCollections.settings,
     loadedCollections.banner,
     loadedCollections.lessonsBanner,
+    loadedCollections.pastorsHeartBanner,
     loadedCollections.viewerSettings,
     collectionErrors,
     settings,
@@ -1404,6 +1487,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     publicBannerImage,
     lessonsBannerImage,
     publicLessonsBannerImage,
+    pastorsHeartImage,
+    publicPastorsHeartImage,
   ]);
 
   // Self-heal public_branding on Secretary sign-in (writes public_branding only when fields differ, never touches settings/app or viewer_settings/config)
@@ -1413,9 +1498,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       publicBrandingLoading ||
       !publicBannerLoaded ||
       !publicLessonsBannerLoaded ||
+      !publicPastorsHeartLoaded ||
       !loadedCollections.settings ||
       !loadedCollections.banner ||
       !loadedCollections.lessonsBanner ||
+      !loadedCollections.pastorsHeartBanner ||
       !loadedCollections.viewerSettings
     ) {
       return;
@@ -1428,9 +1515,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     publicBrandingLoading,
     publicBannerLoaded,
     publicLessonsBannerLoaded,
+    publicPastorsHeartLoaded,
     loadedCollections.settings,
     loadedCollections.banner,
     loadedCollections.lessonsBanner,
+    loadedCollections.pastorsHeartBanner,
     loadedCollections.viewerSettings,
     syncPublicBrandingIfNeeded,
   ]);
@@ -1568,6 +1657,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updatedAt: now
       });
       batch.set(doc(db, 'public_branding', 'lessons_banner'), {
+        imageUrl,
+        updatedAt: now
+      });
+      await batch.commit();
+    });
+  };
+
+  // Update Pastor's Heart Image in its own separate document (and mirror to public_branding/pastors_heart)
+  const updatePastorsHeartImage = async (imageUrl: string) => {
+    if (!isSecretary) return;
+    await executeServerConfirmedWrite("Update Pastor's Heart image", 'settings/pastors_heart', async () => {
+      const now = new Date().toISOString();
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'settings', 'pastors_heart'), {
+        imageUrl,
+        updatedAt: now
+      });
+      batch.set(doc(db, 'public_branding', 'pastors_heart'), {
         imageUrl,
         updatedAt: now
       });
@@ -3048,6 +3155,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       churchLogo: publicBranding.churchLogo || '',
       secretaryName: '',
       facebookLink: publicBranding.facebookLink || '',
+      homeHeroTitle: normalizeHomeHeroTitle(publicBranding.homeHeroTitle),
       homeWelcomeLine: publicBranding.homeWelcomeLine || '',
       homeIntroText: publicBranding.homeIntroText || '',
       ...(typeof publicBranding.heroBrightness === 'number'
@@ -3057,6 +3165,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ? { lessonsHeroBrightness: clampHeroBrightness(publicBranding.lessonsHeroBrightness) }
         : {}),
       lessonsDriveFolderLink: publicBranding.lessonsDriveFolderLink || '',
+      pastorsHeartImageFocus: normalizePastorsHeartFocus(publicBranding.pastorsHeartImageFocus),
       theme: viewerTheme,
       colorScheme: viewerColorScheme,
       accentColor: normalizeAccentColor(publicBranding.accentColor, 'red'),
@@ -3071,6 +3180,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const effectiveBannerImage = isViewer ? publicBannerImage : bannerImage;
   const effectiveLessonsBannerImage = isViewer ? publicLessonsBannerImage : lessonsBannerImage;
+  const effectivePastorsHeartImage = isViewer ? publicPastorsHeartImage : pastorsHeartImage;
+
+  const effectiveRegularServices = useMemo<RegularService[]>(() => {
+    if (!isViewer) return regularServices;
+    return regularServices.filter(s => s.showOnViewer !== false);
+  }, [isViewer, regularServices]);
+
+  const effectiveEvents = useMemo<ChurchEvent[]>(() => {
+    if (!isViewer) return events;
+    return events.filter(e => e.showOnViewer !== false);
+  }, [isViewer, events]);
 
   const effectivePeople = useMemo<Person[]>(() => {
     if (!isViewer) return people;
@@ -3142,6 +3262,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateBannerImage,
     lessonsBannerImage: effectiveLessonsBannerImage,
     updateLessonsBannerImage,
+    pastorsHeartImage: effectivePastorsHeartImage,
+    updatePastorsHeartImage,
     loginBackground,
     updateLoginBackground,
     saveStatus,
@@ -3163,7 +3285,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updatePerson,
     deletePerson,
 
-    regularServices,
+    regularServices: effectiveRegularServices,
     addRegularService,
     updateRegularService,
     deleteRegularService,
@@ -3172,7 +3294,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setServiceOverride,
     deleteServiceOverride,
 
-    events,
+    events: effectiveEvents,
     addEvent,
     updateEvent,
     deleteEvent,

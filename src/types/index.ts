@@ -6,6 +6,7 @@ export type TimeFormat = '12h' | '24h';
 
 export type ClockStyle = 'digital' | 'analog';
 export type ClockColor = 'white' | 'black';
+export type PastorsHeartImageFocus = 'top' | 'center' | 'bottom';
 
 export interface AppSettings {
   churchName: string;
@@ -15,11 +16,13 @@ export interface AppSettings {
   facebookLink?: string;
   messengerChatLink?: string;
   aiStudioLink?: string;
+  homeHeroTitle?: string;
   homeWelcomeLine?: string;
   homeIntroText?: string;
   heroBrightness?: number;
   lessonsHeroBrightness?: number;
   lessonsDriveFolderLink?: string;
+  pastorsHeartImageFocus?: PastorsHeartImageFocus;
   clockStyle?: ClockStyle;
   clockColor?: ClockColor;
   showDailyVerse?: boolean;
@@ -51,11 +54,13 @@ export interface PublicBranding {
   churchName: string;
   churchLogo: string;
   facebookLink?: string;
+  homeHeroTitle?: string;
   homeWelcomeLine?: string;
   homeIntroText?: string;
   heroBrightness?: number;
   lessonsHeroBrightness?: number;
   lessonsDriveFolderLink?: string;
+  pastorsHeartImageFocus?: PastorsHeartImageFocus;
   theme?: ThemeBase;
   colorScheme?: ColorScheme;
   accentColor: AccentColor;
@@ -201,6 +206,7 @@ export interface RegularService {
   kind?: 'service' | 'activity';
   weekPattern?: WeekOfMonthPattern;
   weekNumbers?: WeekOfMonthValue[];
+  showOnViewer?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -232,6 +238,7 @@ export interface ChurchEvent {
   requiredRoles: RequiredRoleSpec[];
   isTemplate?: boolean;
   templateName?: string;
+  showOnViewer?: boolean;
   createdAt: string;
   updatedAt: string;
 }

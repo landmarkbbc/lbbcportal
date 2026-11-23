@@ -157,7 +157,29 @@ export const CompactMonthCalendar: React.FC<CompactMonthCalendarProps> = ({
       }`}
     >
       {/* Top Card Header: Monthly Calendar + Full View */}
-      {onFullView && (
+      {onFullView && isViewer && (
+        <div className="pb-4 mb-3 border-b border-subtle">
+          <div className="relative flex flex-col items-center">
+            <button
+              type="button"
+              onClick={onFullView}
+              className="self-end sm:self-auto sm:absolute sm:right-0 sm:top-0.5 mb-1 sm:mb-0 text-xs font-semibold text-accent hover:underline flex items-center gap-1 cursor-pointer shrink-0 min-h-[36px] sm:min-h-[40px] px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            >
+              <span>Full View</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+            <h2 className="text-[1.75rem] sm:text-[2rem] font-bold text-main tracking-tight leading-tight text-center sm:px-24">
+              Monthly Calendar
+            </h2>
+            <div
+              aria-hidden="true"
+              className="w-16 h-[3px] rounded-full bg-accent mx-auto mt-2.5"
+            />
+          </div>
+        </div>
+      )}
+
+      {onFullView && !isViewer && (
         <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-subtle">
           <div className="flex items-center gap-2 min-w-0">
             <div className="p-1.5 rounded-lg bg-accent-tint text-accent shrink-0">
@@ -170,11 +192,7 @@ export const CompactMonthCalendar: React.FC<CompactMonthCalendarProps> = ({
           <button
             type="button"
             onClick={onFullView}
-            className={`text-xs font-semibold text-accent hover:underline flex items-center gap-1 cursor-pointer shrink-0 ${
-              isViewer
-                ? 'min-h-[44px] px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50'
-                : ''
-            }`}
+            className="text-xs font-semibold text-accent hover:underline flex items-center gap-1 cursor-pointer shrink-0"
           >
             <span>Full View</span>
             <ArrowUpRight className="w-3.5 h-3.5" />

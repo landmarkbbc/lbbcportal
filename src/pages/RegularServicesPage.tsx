@@ -9,7 +9,8 @@ import {
   Users,
   X,
   Minus,
-  Repeat
+  Repeat,
+  EyeOff
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -77,6 +78,7 @@ export const RegularServicesPage: React.FC = () => {
   const [weekPattern, setWeekPattern] = useState<WeekOfMonthPattern>('every');
   const [weekNumbers, setWeekNumbers] = useState<WeekOfMonthValue[]>([]);
   const [weekValidationError, setWeekValidationError] = useState(false);
+  const [showOnViewer, setShowOnViewer] = useState(true);
 
   // Selected role to add to service spec
   const [roleToAddId, setRoleToAddId] = useState('');
@@ -157,6 +159,7 @@ export const RegularServicesPage: React.FC = () => {
     setWeekPattern('every');
     setWeekNumbers([]);
     setWeekValidationError(false);
+    setShowOnViewer(true);
     setRoleToAddId('');
     setIsModalOpen(true);
   };
@@ -175,6 +178,7 @@ export const RegularServicesPage: React.FC = () => {
     setWeekPattern('every');
     setWeekNumbers([]);
     setWeekValidationError(false);
+    setShowOnViewer(true);
     setRoleToAddId('');
     setIsModalOpen(true);
   };
@@ -194,6 +198,7 @@ export const RegularServicesPage: React.FC = () => {
     setWeekPattern(item.weekPattern || 'every');
     setWeekNumbers(item.weekNumbers || []);
     setWeekValidationError(false);
+    setShowOnViewer(item.showOnViewer !== false);
     setRoleToAddId('');
     setIsModalOpen(true);
   };
@@ -255,6 +260,7 @@ export const RegularServicesPage: React.FC = () => {
           notes: notes.trim(),
           color,
           requiredRoles,
+          showOnViewer,
         };
         if (editingService.kind === 'activity') {
           updates.kind = 'activity';
@@ -277,6 +283,7 @@ export const RegularServicesPage: React.FC = () => {
           notes: notes.trim(),
           color,
           requiredRoles,
+          showOnViewer,
           ...(modalKind === 'activity' ? { kind: 'activity' } : {}),
           ...(modalKind === 'activity' && weekPattern !== 'every'
             ? { weekPattern, weekNumbers }
@@ -308,7 +315,7 @@ export const RegularServicesPage: React.FC = () => {
               <div className="space-y-4">
                 {/* Top Bar with Color Indicator and Day Badges */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span
                       className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs"
                       style={{ backgroundColor: item.color }}
@@ -319,6 +326,12 @@ export const RegularServicesPage: React.FC = () => {
                     {isAct && (
                       <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-accent-tint text-accent uppercase tracking-wide">
                         Activity
+                      </span>
+                    )}
+                    {!isViewer && item.showOnViewer === false && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800/80">
+                        <EyeOff className="w-3 h-3 shrink-0" />
+                        <span>Hidden from Viewer</span>
                       </span>
                     )}
                   </div>
@@ -553,22 +566,53 @@ export const RegularServicesPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleFormSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-main uppercase tracking-wider mb-1.5">
-                  {isActivityModal ? 'Activity Name *' : 'Service Name *'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={
-                    isActivityModal
-                      ? 'e.g. Home Bible Study, Youth Fellowship, Discipleship Class, Visitation, Soul Winning'
-                      : 'e.g. Sunday Morning Worship'
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-subtle bg-field text-main text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent"
-                />
+              <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                <div className="flex-1 min-w-0">
+                  <label className="block font-semibold text-main uppercase tracking-wider mb-1.5">
+                    {isActivityModal ? 'Activity Name *' : 'Service Name *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={
+                      isActivityModal
+                        ? 'e.g. Home Bible Study, Youth Fellowship, Discipleship Class, Visitation, Soul Winning'
+                        : 'e.g. Sunday Morning Worship'
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-subtle bg-field text-main text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent"
+                  />
+                </div>
+
+                <div className="shrink-0">
+                  <div className="px-3 py-1.5 rounded-xl border border-subtle bg-subtle/60 flex items-center justify-between sm:justify-start gap-2.5 min-h-[38px]">
+                    <label
+                      htmlFor="show-on-viewer-switch"
+                      className="text-xs font-semibold text-main whitespace-nowrap cursor-pointer select-none"
+                    >
+                      Show in Viewer
+                    </label>
+                    <button
+                      id="show-on-viewer-switch"
+                      type="button"
+                      role="switch"
+                      aria-checked={showOnViewer}
+                      onClick={() => setShowOnViewer(prev => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                        showOnViewer
+                          ? 'bg-accent border-accent'
+                          : 'bg-subtle border-strong'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                          showOnViewer ? 'translate-x-5.5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Day of Week Multi-Select */}

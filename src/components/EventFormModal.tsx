@@ -34,6 +34,7 @@ interface EventFormModalProps {
   onClose: () => void;
   initialDate?: string;
   editingEvent?: ChurchEvent | null;
+  initialTemplate?: ChurchEvent | null;
   onSaved?: (eventId: string) => void;
 }
 
@@ -42,6 +43,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   onClose,
   initialDate,
   editingEvent,
+  initialTemplate,
   onSaved
 }) => {
   const {
@@ -67,6 +69,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   const [categoryName, setCategoryName] = useState('');
   const [color, setColor] = useState('#881337');
   const [requiredRoles, setRequiredRoles] = useState<RequiredRoleSpec[]>([]);
+  const [showOnViewer, setShowOnViewer] = useState(true);
   const [saveAsTemplate, setSaveAsTemplate] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [roleToAddId, setRoleToAddId] = useState('');
@@ -95,6 +98,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       setCategoryName(editingEvent.category || '');
       setColor(editingEvent.color || '#881337');
       setRequiredRoles(editingEvent.requiredRoles || []);
+      setShowOnViewer(editingEvent.showOnViewer !== false);
       setSaveAsTemplate(false);
       setTemplateName('');
 
@@ -105,6 +109,23 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
         daysBefore: t.link?.daysBefore ?? 0,
         isExisting: true
       })));
+      setDeletedTaskIds([]);
+    } else if (initialTemplate) {
+      const d = initialDate || toDateString(new Date());
+      setEventTitle(initialTemplate.title);
+      setStartDate(d);
+      setEndDate(d);
+      setStartTime(initialTemplate.startTime || '10:00');
+      setEndTime(initialTemplate.endTime || '');
+      setLocation(initialTemplate.location || '');
+      setNotes(initialTemplate.notes || '');
+      setCategoryName(initialTemplate.category || '');
+      setColor(initialTemplate.color || '#881337');
+      setRequiredRoles(initialTemplate.requiredRoles || []);
+      setShowOnViewer(initialTemplate.showOnViewer !== false);
+      setSaveAsTemplate(false);
+      setTemplateName('');
+      setDraftTasks([]);
       setDeletedTaskIds([]);
     } else {
       const d = initialDate || toDateString(new Date());
@@ -118,6 +139,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       setCategoryName('');
       setColor('#881337');
       setRequiredRoles([]);
+      setShowOnViewer(true);
       setSaveAsTemplate(false);
       setTemplateName('');
       setDraftTasks([]);
@@ -126,7 +148,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
     setRoleToAddId('');
     setTaskTitleToAdd('');
     setTaskDaysBeforeToAdd(0);
-  }, [isOpen, editingEvent, initialDate, tasks]);
+  }, [isOpen, editingEvent, initialDate, initialTemplate, tasks]);
 
   if (!isOpen) return null;
 
@@ -139,6 +161,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
     setCategoryName(tmpl.category || '');
     setColor(tmpl.color);
     setRequiredRoles(tmpl.requiredRoles || []);
+    setShowOnViewer(tmpl.showOnViewer !== false);
   };
 
   const handleAddRoleSpec = () => {
@@ -199,7 +222,8 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
           notes: notes.trim(),
           category: categoryName.trim(),
           color,
-          requiredRoles
+          requiredRoles,
+          showOnViewer
         });
         savedId = editingEvent.id;
       } else {
@@ -213,7 +237,8 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
           notes: notes.trim(),
           category: categoryName.trim(),
           color,
-          requiredRoles
+          requiredRoles,
+          showOnViewer
         });
 
         if (saveAsTemplate && templateName.trim()) {
@@ -228,6 +253,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
             category: categoryName.trim(),
             color,
             requiredRoles,
+            showOnViewer,
             isTemplate: true,
             templateName: templateName.trim()
           });
@@ -309,18 +335,49 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
         )}
 
         <form onSubmit={handleSaveEvent} className="space-y-4 text-xs">
-          <div>
-            <label className="block font-semibold text-main uppercase tracking-wider mb-1.5">
-              Event Title *
-            </label>
-            <input
-              type="text"
-              required
-              value={eventTitle}
-              onChange={(e) => setEventTitle(e.target.value)}
-              placeholder="e.g. Youth Camp or Thanksgiving Dinner"
-              className="w-full px-3 py-2 rounded-xl border border-subtle bg-field text-main text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div className="flex-1 min-w-0">
+              <label className="block font-semibold text-main uppercase tracking-wider mb-1.5">
+                Event Title *
+              </label>
+              <input
+                type="text"
+                required
+                value={eventTitle}
+                onChange={(e) => setEventTitle(e.target.value)}
+                placeholder="e.g. Youth Camp or Thanksgiving Dinner"
+                className="w-full px-3 py-2 rounded-xl border border-subtle bg-field text-main text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
+              />
+            </div>
+
+            <div className="shrink-0">
+              <div className="px-3 py-1.5 rounded-xl border border-subtle bg-subtle/60 flex items-center justify-between sm:justify-start gap-2.5 min-h-[38px]">
+                <label
+                  htmlFor="event-show-on-viewer-switch"
+                  className="text-xs font-semibold text-main whitespace-nowrap cursor-pointer select-none"
+                >
+                  Show in Viewer
+                </label>
+                <button
+                  id="event-show-on-viewer-switch"
+                  type="button"
+                  role="switch"
+                  aria-checked={showOnViewer}
+                  onClick={() => setShowOnViewer(prev => !prev)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    showOnViewer
+                      ? 'bg-accent border-accent'
+                      : 'bg-subtle border-strong'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                      showOnViewer ? 'translate-x-5.5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Dates */}

@@ -62,6 +62,24 @@ export async function compressBannerImage(file: File): Promise<{ dataUrl: string
   return { dataUrl, sizeKb, isTooLarge };
 }
 
+/**
+ * Compresses an image for Pastor's Heart (max 1200px on longest side, 0.75 quality, under 600KB)
+ */
+export async function compressPastorsHeartImage(file: File): Promise<{ dataUrl: string; sizeKb: number; isTooLarge: boolean }> {
+  let dataUrl = await compressImage(file, 1200, 0.75);
+  let sizeBytes = Math.round((dataUrl.length * 3) / 4);
+
+  if (sizeBytes > 600 * 1024) {
+    dataUrl = await compressImage(file, 1050, 0.60);
+    sizeBytes = Math.round((dataUrl.length * 3) / 4);
+  }
+
+  const sizeKb = Math.round(sizeBytes / 1024);
+  const isTooLarge = sizeBytes > 600 * 1024;
+
+  return { dataUrl, sizeKb, isTooLarge };
+}
+
 function encodeJpegWithDimensions(
   img: HTMLImageElement,
   maxDimension: number,

@@ -18,22 +18,109 @@ import {
   BookOpen,
   RefreshCw,
   Sun,
-  Moon
+  Moon,
+  HeartHandshake
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
-import { compressImage, compressBannerImage, compressLoginBackgroundImage } from '../lib/imageCompressor';
-import { clampHeroBrightness } from '../lib/brandingCache';
+import {
+  compressImage,
+  compressBannerImage,
+  compressPastorsHeartImage,
+  compressLoginBackgroundImage
+} from '../lib/imageCompressor';
+import {
+  HOME_HERO_TITLE_MAX,
+  clampHeroBrightness,
+  normalizeHomeHeroTitle,
+  normalizePastorsHeartFocus
+} from '../lib/brandingCache';
 import { validateLessonsDriveFolderUrl } from '../lib/portalLessons';
 import {
   THEME_CATALOGUE,
   ACCENT_CATALOGUE,
   normalizeAppearance
 } from '../lib/themes';
-import { ColorScheme, ThemeBase, AccentColor, WeekStartDay, TimeFormat, ClockStyle, ClockColor, IdleTimeoutMinutes } from '../types';
+import {
+  ColorScheme,
+  ThemeBase,
+  AccentColor,
+  WeekStartDay,
+  TimeFormat,
+  ClockStyle,
+  ClockColor,
+  IdleTimeoutMinutes,
+  PastorsHeartImageFocus
+} from '../types';
 import { Spinner } from '../components/LoadingIndicator';
+import { CollapsibleSettingsCard } from '../components/CollapsibleSettingsCard';
 import { DataBackupSection } from '../components/DataBackupSection';
 import { ViewerAccessSettingsSection } from '../components/ViewerAccessSettingsSection';
+
+const SETTINGS_SECTION_IDS = [
+  'church-identity',
+  'appearance',
+  'regional',
+  'secretary-security',
+  'idle-logout',
+  'viewer-access',
+  'data-backup',
+] as const;
+
+type SettingsSectionId = typeof SETTINGS_SECTION_IDS[number];
+
+const SETTINGS_SECTIONS_STORAGE_KEY = 'lbbc_settings_open_sections_v1';
+const SETTINGS_SECTIONS_VERSION_KEY = 'lbbc_settings_open_sections_version';
+const SETTINGS_SECTIONS_VERSION = '2';
+
+const PASTORS_HEART_FOCUS_OPTIONS: { value: PastorsHeartImageFocus; label: string; objectClass: string }[] = [
+  { value: 'top', label: 'Top', objectClass: 'object-top' },
+  { value: 'center', label: 'Center', objectClass: 'object-center' },
+  { value: 'bottom', label: 'Bottom', objectClass: 'object-bottom' },
+];
+
+function readOpenSectionsFromStorage(): Record<SettingsSectionId, boolean> {
+  const defaults: Record<SettingsSectionId, boolean> = {
+    'church-identity': false,
+    'appearance': false,
+    'regional': false,
+    'secretary-security': false,
+    'idle-logout': false,
+    'viewer-access': false,
+    'data-backup': false,
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const version = window.localStorage.getItem(SETTINGS_SECTIONS_VERSION_KEY);
+    if (version !== SETTINGS_SECTIONS_VERSION) {
+      window.localStorage.removeItem(SETTINGS_SECTIONS_STORAGE_KEY);
+      window.localStorage.setItem(SETTINGS_SECTIONS_VERSION_KEY, SETTINGS_SECTIONS_VERSION);
+      return defaults;
+    }
+    const raw = window.localStorage.getItem(SETTINGS_SECTIONS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults;
+    for (const id of SETTINGS_SECTION_IDS) {
+      if (typeof parsed[id] === 'boolean') {
+        defaults[id] = parsed[id];
+      }
+    }
+    return defaults;
+  } catch {
+    return defaults;
+  }
+}
+
+function saveOpenSectionsToStorage(next: Record<SettingsSectionId, boolean>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SETTINGS_SECTIONS_VERSION_KEY, SETTINGS_SECTIONS_VERSION);
+    window.localStorage.setItem(SETTINGS_SECTIONS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota or private browsing errors cleanly
+  }
+}
 
 const IDLE_TIMEOUT_OPTIONS: { value: IdleTimeoutMinutes; label: string }[] = [
   { value: 0, label: 'Off' },
@@ -51,6 +138,8 @@ export const SettingsPage: React.FC = () => {
     updateBannerImage,
     lessonsBannerImage,
     updateLessonsBannerImage,
+    pastorsHeartImage,
+    updatePastorsHeartImage,
     loginBackground,
     updateLoginBackground,
     viewerSettings,
@@ -62,6 +151,34 @@ export const SettingsPage: React.FC = () => {
   useEffect(() => {
     void syncPublicBrandingIfNeeded();
   }, [syncPublicBrandingIfNeeded]);
+
+  const [openSections, setOpenSections] = useState<Record<SettingsSectionId, boolean>>(() =>
+    readOpenSectionsFromStorage()
+  );
+
+  const toggleSection = (id: SettingsSectionId) => {
+    setOpenSections((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      saveOpenSectionsToStorage(next);
+      return next;
+    });
+  };
+
+  const setAllSectionsOpen = (open: boolean) => {
+    setOpenSections(() => {
+      const next = {
+        'church-identity': open,
+        'appearance': open,
+        'regional': open,
+        'secretary-security': open,
+        'idle-logout': open,
+        'viewer-access': open,
+        'data-backup': open,
+      };
+      saveOpenSectionsToStorage(next);
+      return next;
+    });
+  };
 
   // Idle timeout settings local state
   const [savingIdleSettings, setSavingIdleSettings] = useState(false);
@@ -88,6 +205,10 @@ export const SettingsPage: React.FC = () => {
   const [lessonsDriveFolderInput, setLessonsDriveFolderInput] = useState(settings.lessonsDriveFolderLink || '');
   const [lessonsDriveFolderError, setLessonsDriveFolderError] = useState<string | null>(null);
 
+  const [pastorsHeartUploading, setPastorsHeartUploading] = useState(false);
+  const [pastorsHeartError, setPastorsHeartError] = useState<string | null>(null);
+  const pastorsHeartFileInputRef = useRef<HTMLInputElement>(null);
+
   const [loginBgUploading, setLoginBgUploading] = useState(false);
   const [loginBgError, setLoginBgError] = useState<string | null>(null);
   const loginBgFileInputRef = useRef<HTMLInputElement>(null);
@@ -99,6 +220,7 @@ export const SettingsPage: React.FC = () => {
   const [aiStudioInput, setAiStudioInput] = useState(settings.aiStudioLink || '');
   const [aiStudioError, setAiStudioError] = useState<string | null>(null);
 
+  const [homeHeroTitleInput, setHomeHeroTitleInput] = useState(settings.homeHeroTitle || '');
   const [homeWelcomeLineInput, setHomeWelcomeLineInput] = useState(settings.homeWelcomeLine || '');
   const [homeIntroTextInput, setHomeIntroTextInput] = useState(settings.homeIntroText || '');
 
@@ -121,6 +243,10 @@ export const SettingsPage: React.FC = () => {
   useEffect(() => {
     setAiStudioInput(settings.aiStudioLink || '');
   }, [settings.aiStudioLink]);
+
+  useEffect(() => {
+    setHomeHeroTitleInput(settings.homeHeroTitle || '');
+  }, [settings.homeHeroTitle]);
 
   useEffect(() => {
     setHomeWelcomeLineInput(settings.homeWelcomeLine || '');
@@ -266,6 +392,16 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleHomeHeroTitleBlur = () => {
+    const normalized = normalizeHomeHeroTitle(homeHeroTitleInput);
+    if (normalized !== homeHeroTitleInput) {
+      setHomeHeroTitleInput(normalized);
+    }
+    if (normalized !== normalizeHomeHeroTitle(settings.homeHeroTitle)) {
+      updateSettings({ homeHeroTitle: normalized });
+    }
+  };
+
   const handleHomeWelcomeBlur = () => {
     const trimmed = homeWelcomeLineInput.trim();
     if (trimmed !== homeWelcomeLineInput) {
@@ -408,6 +544,34 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  // Pastor's Heart image upload/replace/remove (max 1200px longest side, under 600 KB)
+  const handlePastorsHeartUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setPastorsHeartUploading(true);
+    setPastorsHeartError(null);
+    try {
+      const { dataUrl, sizeKb, isTooLarge } = await compressPastorsHeartImage(file);
+      if (isTooLarge) {
+        setPastorsHeartError(`Image is still too large (${sizeKb} KB after compression). Please select a photo under 600 KB.`);
+        return;
+      }
+      await updatePastorsHeartImage(dataUrl);
+    } catch (err) {
+      console.error("Failed to compress/save Pastor's Heart image:", err);
+      setPastorsHeartError('Failed to process image. Please try another image.');
+    } finally {
+      setPastorsHeartUploading(false);
+      if (pastorsHeartFileInputRef.current) pastorsHeartFileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemovePastorsHeart = async () => {
+    setPastorsHeartError(null);
+    await updatePastorsHeartImage('');
+  };
+
   // Login screen background upload (max 1920px, JPEG ~0.8, target <600KB, refuse >800KB)
   const handleLoginBgUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -494,22 +658,51 @@ export const SettingsPage: React.FC = () => {
 
   const activeAppearance = normalizeAppearance(settings.theme, settings.colorScheme);
   const totalAppearanceCombinations = THEME_CATALOGUE.length * 2 * ACCENT_CATALOGUE.length;
+  const activePastorsHeartFocus = normalizePastorsHeartFocus(settings.pastorsHeartImageFocus);
+  const activePastorsHeartObjectClass =
+    PASTORS_HEART_FOCUS_OPTIONS.find((opt) => opt.value === activePastorsHeartFocus)?.objectClass || 'object-center';
+  const allCollapsed = SETTINGS_SECTION_IDS.every((id) => !openSections[id]);
+  const allExpanded = SETTINGS_SECTION_IDS.every((id) => openSections[id]);
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 motion-page-enter">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-main">App Settings</h1>
-        <p className="text-sm text-sec mt-1">
-          Customize church identity, theme appearance, regional scheduling, and security credentials.
-        </p>
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 motion-page-enter">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-main">App Settings</h1>
+          <p className="text-sm text-sec mt-1">
+            Customize church identity, theme appearance, regional scheduling, and security credentials.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 text-xs shrink-0">
+          <button
+            type="button"
+            disabled={allCollapsed}
+            onClick={() => setAllSectionsOpen(false)}
+            className="font-medium text-accent hover:underline cursor-pointer disabled:opacity-40 disabled:no-underline disabled:cursor-default py-1"
+          >
+            Collapse all
+          </button>
+          <span className="text-subtle select-none" aria-hidden="true">|</span>
+          <button
+            type="button"
+            disabled={allExpanded}
+            onClick={() => setAllSectionsOpen(true)}
+            className="font-medium text-accent hover:underline cursor-pointer disabled:opacity-40 disabled:no-underline disabled:cursor-default py-1"
+          >
+            Expand all
+          </button>
+        </div>
       </div>
 
       {/* Church Identity Section */}
-      <div className="bg-surface rounded-2xl border border-subtle shadow-card p-6 space-y-6">
-        <h2 className="text-base font-semibold text-main flex items-center gap-2">
-          <Church className="w-4 h-4 text-accent" />
-          <span>Church Identity</span>
-        </h2>
+      <CollapsibleSettingsCard
+        id="church-identity"
+        title="Church Identity"
+        icon={<Church className="w-4 h-4 text-accent" />}
+        isOpen={openSections['church-identity']}
+        onToggle={() => toggleSection('church-identity')}
+      >
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 items-start">
           <div>
@@ -773,7 +966,7 @@ export const SettingsPage: React.FC = () => {
                         textShadow: '0 2px 16px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.45)',
                       }}
                     >
-                      {settings.churchName || 'Our Church'}
+                      {normalizeHomeHeroTitle(settings.homeHeroTitle) || settings.churchName || 'Our Church'}
                     </span>
                     <span
                       className="text-white/95 text-xs mt-0.5 line-clamp-1"
@@ -1103,8 +1296,164 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Pastor's Heart Image & Focus */}
+          <div className="sm:col-span-2 pt-4 border-t border-subtle space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="block text-xs font-semibold text-main uppercase tracking-wider flex items-center gap-1.5">
+                <HeartHandshake className="w-3.5 h-3.5 text-accent" />
+                <span>Pastor&apos;s Heart image</span>
+              </label>
+              {pastorsHeartImage && (
+                <button
+                  type="button"
+                  onClick={handleRemovePastorsHeart}
+                  className="text-xs text-red-600 dark:text-red-400 hover:underline flex items-center gap-1 cursor-pointer font-medium"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-start gap-4">
+              {/* Small square preview showing crop with selected focus */}
+              <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl border border-subtle overflow-hidden bg-subtle shrink-0 flex items-center justify-center">
+                {pastorsHeartImage ? (
+                  <img
+                    src={pastorsHeartImage}
+                    alt="Pastor's Heart Image Preview"
+                    referrerPolicy="no-referrer"
+                    className={`w-full h-full object-cover ${activePastorsHeartObjectClass}`}
+                  />
+                ) : (
+                  <div className="flex flex-col items-center justify-center text-center px-2 text-mut">
+                    <HeartHandshake className="w-6 h-6 opacity-60 mb-1 text-accent" />
+                    <span className="text-[11px] font-medium leading-tight">No image set</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <input
+                    type="file"
+                    ref={pastorsHeartFileInputRef}
+                    onChange={handlePastorsHeartUpload}
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={pastorsHeartUploading}
+                    onClick={() => pastorsHeartFileInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-xl border border-subtle bg-surface hover:bg-surface-hover text-sec text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {pastorsHeartUploading ? (
+                      <>
+                        <Spinner size="xs" variant="accent" />
+                        <span>Saving...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-3.5 h-3.5 text-accent" />
+                        <span>{pastorsHeartImage ? 'Replace' : 'Upload image'}</span>
+                      </>
+                    )}
+                  </button>
+                  <span className="text-[11px] text-mut">
+                    Shown in the Pastor&apos;s Heart card on Viewer Home. Compressed (longest side max 1200px, under 600 KB).
+                  </span>
+                </div>
+
+                {/* Image focus selector */}
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-main">
+                    Image focus
+                  </span>
+                  <div className="inline-flex flex-wrap gap-1.5">
+                    {PASTORS_HEART_FOCUS_OPTIONS.map((opt) => {
+                      const selected = activePastorsHeartFocus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            if (selected && settings.pastorsHeartImageFocus === opt.value) return;
+                            updateSettings({ pastorsHeartImageFocus: opt.value });
+                          }}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                            selected
+                              ? 'border-accent bg-accent text-accent-contrast shadow-xs'
+                              : 'border-subtle bg-surface text-sec hover:text-main hover:bg-surface-hover'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-mut">
+                    Chooses which vertical area stays centered in the square crop.
+                  </p>
+                </div>
+
+                {pastorsHeartError && (
+                  <p className="text-xs text-red-500 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{pastorsHeartError}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Viewer Home Hero & Intro Copy (optional) */}
           <div className="sm:col-span-2 pt-4 border-t border-subtle grid grid-cols-1 gap-4">
+            <div>
+              <label
+                htmlFor="home-hero-title-input"
+                className="block text-xs font-semibold text-main uppercase tracking-wider mb-1.5"
+              >
+                Home hero title (big text)
+              </label>
+              <div className="relative">
+                <input
+                  id="home-hero-title-input"
+                  type="text"
+                  value={homeHeroTitleInput}
+                  onChange={(e) => setHomeHeroTitleInput(e.target.value)}
+                  onBlur={handleHomeHeroTitleBlur}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  maxLength={HOME_HERO_TITLE_MAX}
+                  placeholder={settings.churchName || 'Our Church'}
+                  className="w-full px-3.5 py-2.5 pr-16 rounded-xl border border-subtle bg-field text-main text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent"
+                />
+                {homeHeroTitleInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHomeHeroTitleInput('');
+                      if (normalizeHomeHeroTitle(settings.homeHeroTitle)) {
+                        updateSettings({ homeHeroTitle: '' });
+                      }
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-mut hover:text-main px-2 py-1 rounded bg-subtle/50 hover:bg-subtle transition-colors cursor-pointer"
+                    title="Clear custom hero title"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <span className="text-xs text-mut mt-1.5 block">
+                Leave empty to use the church name.
+              </span>
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-main uppercase tracking-wider mb-1.5">
                 Home welcome line (optional)
@@ -1119,7 +1468,7 @@ export const SettingsPage: React.FC = () => {
                 className="w-full px-3.5 py-2.5 rounded-xl border border-subtle bg-field text-main text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent"
               />
               <span className="text-xs text-mut mt-1.5 block">
-                Shown underneath the church name on the Viewer Home hero. Leave blank for the default welcome line.
+                Shown underneath the hero title on the Viewer Home hero. Leave blank for the default welcome line.
               </span>
             </div>
 
@@ -1288,19 +1637,21 @@ export const SettingsPage: React.FC = () => {
             )}
           </div>
         </div>
-      </div>
+      </CollapsibleSettingsCard>
 
       {/* Appearance Section (Color Scheme, Theme Catalogue & Accent Color) */}
-      <div className="bg-surface rounded-2xl border border-subtle shadow-card p-6 space-y-6">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <h2 className="text-base font-semibold text-main flex items-center gap-2">
-            <Palette className="w-4 h-4 text-accent" />
-            <span>Appearance</span>
-          </h2>
+      <CollapsibleSettingsCard
+        id="appearance"
+        title="Appearance"
+        icon={<Palette className="w-4 h-4 text-accent" />}
+        isOpen={openSections.appearance}
+        onToggle={() => toggleSection('appearance')}
+        headerRight={
           <span className="text-xs text-mut font-medium">
             {totalAppearanceCombinations} Theme, Scheme &amp; Accent Combinations
           </span>
-        </div>
+        }
+      >
 
         {/* 1. Color Scheme */}
         <div className="space-y-2.5">
@@ -1459,14 +1810,16 @@ export const SettingsPage: React.FC = () => {
             })}
           </div>
         </div>
-      </div>
+      </CollapsibleSettingsCard>
 
       {/* Date & Time Preferences */}
-      <div className="bg-surface rounded-2xl border border-subtle shadow-card p-6 space-y-6">
-        <h2 className="text-base font-semibold text-main flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-accent" />
-          <span>Regional & Calendar Preferences</span>
-        </h2>
+      <CollapsibleSettingsCard
+        id="regional"
+        title="Regional & Calendar Preferences"
+        icon={<Calendar className="w-4 h-4 text-accent" />}
+        isOpen={openSections.regional}
+        onToggle={() => toggleSection('regional')}
+      >
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
           <div>
@@ -1591,14 +1944,16 @@ export const SettingsPage: React.FC = () => {
             </label>
           </div>
         </div>
-      </div>
+      </CollapsibleSettingsCard>
 
       {/* Account Security & Password Change */}
-      <div className="bg-surface rounded-2xl border border-subtle shadow-card p-6 space-y-6">
-        <h2 className="text-base font-semibold text-main flex items-center gap-2">
-          <Lock className="w-4 h-4 text-accent" />
-          <span>Secretary Account & Security</span>
-        </h2>
+      <CollapsibleSettingsCard
+        id="secretary-security"
+        title="Secretary Account & Security"
+        icon={<Lock className="w-4 h-4 text-accent" />}
+        isOpen={openSections['secretary-security']}
+        onToggle={() => toggleSection('secretary-security')}
+      >
 
         <div className="flex items-center justify-between pb-4 border-b border-subtle">
           <div>
@@ -1712,129 +2067,132 @@ export const SettingsPage: React.FC = () => {
             )}
           </button>
         </form>
+      </CollapsibleSettingsCard>
 
-        {/* Automatic Idle Logout (Settings > Security) */}
-        <div className="pt-6 border-t border-subtle space-y-4">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
+      {/* Automatic Idle Logout (Settings > Security) */}
+      <CollapsibleSettingsCard
+        id="idle-logout"
+        title="Security · Automatic Idle Logout"
+        subtitle="Automatically log out after inactivity with a 60-second warning. Never logs out while a save, AI request, or file download is running."
+        icon={<Clock className="w-4 h-4 text-accent" />}
+        isOpen={openSections['idle-logout']}
+        onToggle={() => toggleSection('idle-logout')}
+        headerRight={
+          savingIdleSettings ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-sec font-medium">
+              <Spinner size="xs" variant="accent" />
+              <span>Saving...</span>
+            </span>
+          ) : idleSavedMsg ? (
+            <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{idleSavedMsg}</span>
+            </span>
+          ) : undefined
+        }
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Secretary Idle Timeout */}
+          <div className="p-4 rounded-xl bg-subtle/60 border border-subtle space-y-2.5">
             <div>
-              <h3 className="text-sm font-semibold text-main flex items-center gap-2">
-                <Clock className="w-4 h-4 text-accent" />
-                <span>Security · Automatic Idle Logout</span>
-              </h3>
-              <p className="text-xs text-mut mt-0.5 max-w-xl">
-                Automatically log out after inactivity with a 60-second warning. Never logs out while a save, AI request, or file download is running.
-              </p>
+              <span className="text-xs font-semibold text-main uppercase tracking-wider block">
+                Secretary Idle Timeout
+              </span>
+              <span className="text-[11px] text-mut">Default: 60 minutes</span>
             </div>
-            {savingIdleSettings ? (
-              <span className="inline-flex items-center gap-1.5 text-xs text-sec font-medium">
-                <Spinner size="xs" variant="accent" />
-                <span>Saving...</span>
-              </span>
-            ) : idleSavedMsg ? (
-              <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{idleSavedMsg}</span>
-              </span>
-            ) : null}
+            <div className="flex flex-wrap gap-1.5">
+              {IDLE_TIMEOUT_OPTIONS.map((opt) => {
+                const current = typeof viewerSettings.secretaryIdleMinutes === 'number'
+                  ? viewerSettings.secretaryIdleMinutes
+                  : 60;
+                const selected = current === opt.value;
+                return (
+                  <button
+                    key={`sec-${opt.value}`}
+                    type="button"
+                    disabled={savingIdleSettings}
+                    onClick={async () => {
+                      if (selected) return;
+                      setSavingIdleSettings(true);
+                      setIdleSavedMsg(null);
+                      try {
+                        await updateViewerSettings({ secretaryIdleMinutes: opt.value });
+                        setIdleSavedMsg('Saved');
+                        setTimeout(() => setIdleSavedMsg(null), 2500);
+                      } finally {
+                        setSavingIdleSettings(false);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                      selected
+                        ? 'border-accent bg-accent text-accent-contrast shadow-xs'
+                        : 'border-subtle bg-surface text-sec hover:text-main hover:bg-surface-hover'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Secretary Idle Timeout */}
-            <div className="p-4 rounded-xl bg-subtle/60 border border-subtle space-y-2.5">
-              <div>
-                <span className="text-xs font-semibold text-main uppercase tracking-wider block">
-                  Secretary Idle Timeout
-                </span>
-                <span className="text-[11px] text-mut">Default: 60 minutes</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {IDLE_TIMEOUT_OPTIONS.map((opt) => {
-                  const current = typeof viewerSettings.secretaryIdleMinutes === 'number'
-                    ? viewerSettings.secretaryIdleMinutes
-                    : 60;
-                  const selected = current === opt.value;
-                  return (
-                    <button
-                      key={`sec-${opt.value}`}
-                      type="button"
-                      disabled={savingIdleSettings}
-                      onClick={async () => {
-                        if (selected) return;
-                        setSavingIdleSettings(true);
-                        setIdleSavedMsg(null);
-                        try {
-                          await updateViewerSettings({ secretaryIdleMinutes: opt.value });
-                          setIdleSavedMsg('Saved');
-                          setTimeout(() => setIdleSavedMsg(null), 2500);
-                        } finally {
-                          setSavingIdleSettings(false);
-                        }
-                      }}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
-                        selected
-                          ? 'border-accent bg-accent text-accent-contrast shadow-xs'
-                          : 'border-subtle bg-surface text-sec hover:text-main hover:bg-surface-hover'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+          {/* Viewer Idle Timeout */}
+          <div className="p-4 rounded-xl bg-subtle/60 border border-subtle space-y-2.5">
+            <div>
+              <span className="text-xs font-semibold text-main uppercase tracking-wider block">
+                Viewer Idle Timeout
+              </span>
+              <span className="text-[11px] text-mut">Default: 30 minutes</span>
             </div>
-
-            {/* Viewer Idle Timeout */}
-            <div className="p-4 rounded-xl bg-subtle/60 border border-subtle space-y-2.5">
-              <div>
-                <span className="text-xs font-semibold text-main uppercase tracking-wider block">
-                  Viewer Idle Timeout
-                </span>
-                <span className="text-[11px] text-mut">Default: 30 minutes</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {IDLE_TIMEOUT_OPTIONS.map((opt) => {
-                  const current = typeof viewerSettings.viewerIdleMinutes === 'number'
-                    ? viewerSettings.viewerIdleMinutes
-                    : 30;
-                  const selected = current === opt.value;
-                  return (
-                    <button
-                      key={`view-${opt.value}`}
-                      type="button"
-                      disabled={savingIdleSettings}
-                      onClick={async () => {
-                        if (selected) return;
-                        setSavingIdleSettings(true);
-                        setIdleSavedMsg(null);
-                        try {
-                          await updateViewerSettings({ viewerIdleMinutes: opt.value });
-                          setIdleSavedMsg('Saved');
-                          setTimeout(() => setIdleSavedMsg(null), 2500);
-                        } finally {
-                          setSavingIdleSettings(false);
-                        }
-                      }}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
-                        selected
-                          ? 'border-accent bg-accent text-accent-contrast shadow-xs'
-                          : 'border-subtle bg-surface text-sec hover:text-main hover:bg-surface-hover'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="flex flex-wrap gap-1.5">
+              {IDLE_TIMEOUT_OPTIONS.map((opt) => {
+                const current = typeof viewerSettings.viewerIdleMinutes === 'number'
+                  ? viewerSettings.viewerIdleMinutes
+                  : 30;
+                const selected = current === opt.value;
+                return (
+                  <button
+                    key={`view-${opt.value}`}
+                    type="button"
+                    disabled={savingIdleSettings}
+                    onClick={async () => {
+                      if (selected) return;
+                      setSavingIdleSettings(true);
+                      setIdleSavedMsg(null);
+                      try {
+                        await updateViewerSettings({ viewerIdleMinutes: opt.value });
+                        setIdleSavedMsg('Saved');
+                        setTimeout(() => setIdleSavedMsg(null), 2500);
+                      } finally {
+                        setSavingIdleSettings(false);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                      selected
+                        ? 'border-accent bg-accent text-accent-contrast shadow-xs'
+                        : 'border-subtle bg-surface text-sec hover:text-main hover:bg-surface-hover'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
-      </div>
+      </CollapsibleSettingsCard>
 
       {/* Viewer Access Section */}
-      <ViewerAccessSettingsSection />
+      <ViewerAccessSettingsSection
+        isOpen={openSections['viewer-access']}
+        onToggle={() => toggleSection('viewer-access')}
+      />
 
       {/* Data Management & Backup */}
-      <DataBackupSection />
+      <DataBackupSection
+        isOpen={openSections['data-backup']}
+        onToggle={() => toggleSection('data-backup')}
+      />
     </div>
   );
 };

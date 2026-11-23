@@ -177,6 +177,7 @@ export const CalendarPage: React.FC = () => {
   const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<ChurchEvent | null>(null);
   const [templateNameToSave, setTemplateNameToSave] = useState('');
+  const [selectedTemplate, setSelectedTemplate] = useState<ChurchEvent | null>(null);
 
   // Event Form State
   const [eventTitle, setEventTitle] = useState('');
@@ -421,8 +422,9 @@ export const CalendarPage: React.FC = () => {
   };
 
   // Add/Edit Event helpers
-  const openNewEventModal = (initialDate = todayStr) => {
+  const openNewEventModal = (initialDate = todayStr, tmpl: ChurchEvent | null = null) => {
     setEditingEvent(null);
+    setSelectedTemplate(tmpl);
     setEventTitle('');
     setStartDate(initialDate);
     setEndDate(initialDate);
@@ -441,6 +443,7 @@ export const CalendarPage: React.FC = () => {
 
   const openEditEventModal = (ev: ChurchEvent) => {
     setEditingEvent(ev);
+    setSelectedTemplate(null);
     setEventTitle(ev.title);
     setStartDate(ev.startDate);
     setEndDate(ev.endDate);
@@ -1077,6 +1080,12 @@ export const CalendarPage: React.FC = () => {
                                     {occ.category}
                                   </span>
                                 )}
+                                {!isViewer && occ.type === 'event' && events.find(e => e.id === occ.sourceId)?.showOnViewer === false && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800/80">
+                                    <EyeOff className="w-3 h-3 shrink-0" />
+                                    <span>Hidden from Viewer</span>
+                                  </span>
+                                )}
                               </div>
 
                               <h3
@@ -1225,9 +1234,13 @@ export const CalendarPage: React.FC = () => {
       {!isViewer && isEventModalOpen && (
         <EventFormModal
           isOpen={isEventModalOpen}
-          onClose={() => setIsEventModalOpen(false)}
+          onClose={() => {
+            setIsEventModalOpen(false);
+            setSelectedTemplate(null);
+          }}
           initialDate={startDate}
           editingEvent={editingEvent}
+          initialTemplate={selectedTemplate}
         />
       )}
 
@@ -1266,7 +1279,15 @@ export const CalendarPage: React.FC = () => {
                     className="p-3 rounded-xl bg-subtle border border-subtle flex items-center justify-between gap-3 text-xs"
                   >
                     <div>
-                      <div className="font-semibold text-main">{t.templateName || t.title}</div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className="font-semibold text-main">{t.templateName || t.title}</div>
+                        {t.showOnViewer === false && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800/80">
+                            <EyeOff className="w-3 h-3 shrink-0" />
+                            <span>Hidden from Viewer</span>
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-mut">
                         {formatTime(t.startTime, settings.timeFormat)} · {t.requiredRoles.length} roles specified
                       </div>
@@ -1276,7 +1297,7 @@ export const CalendarPage: React.FC = () => {
                         type="button"
                         onClick={() => {
                           setIsTemplatesModalOpen(false);
-                          openNewEventModal(todayStr);
+                          openNewEventModal(todayStr, t);
                           handleApplyTemplate(t);
                         }}
                         className="px-2.5 py-1 bg-accent text-accent-contrast rounded-lg text-xs font-semibold"

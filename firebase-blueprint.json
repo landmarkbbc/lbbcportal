@@ -25,6 +25,11 @@
           "description": "Optional custom banner image",
           "maxLength": 500000
         },
+        "homeHeroTitle": {
+          "type": "string",
+          "description": "Optional big hero title shown on Viewer Home (falls back to churchName when empty)",
+          "maxLength": 80
+        },
         "heroBrightness": {
           "type": "number",
           "description": "Optional Viewer Home hero image brightness percentage (30-130, default 100)"
@@ -37,6 +42,11 @@
           "type": "string",
           "description": "Optional https Google Drive folder link for browsing all lessons",
           "maxLength": 500
+        },
+        "pastorsHeartImageFocus": {
+          "type": "string",
+          "enum": ["top", "center", "bottom"],
+          "description": "Optional vertical crop focus for the Pastor's Heart square image"
         },
         "theme": {
           "type": "string",
@@ -215,6 +225,10 @@
           "enum": ["service", "activity"],
           "description": "Kind of regular occurrence: service (default if omitted) or activity"
         },
+        "showOnViewer": {
+          "type": "boolean",
+          "description": "Optional flag controlling whether this recurring service/activity appears on the public Viewer side (defaults to shown when omitted)"
+        },
         "createdAt": {
           "type": "string",
           "description": "Creation timestamp"
@@ -349,6 +363,10 @@
           "type": "string",
           "description": "Name of the template if isTemplate is true",
           "maxLength": 120
+        },
+        "showOnViewer": {
+          "type": "boolean",
+          "description": "Optional flag controlling whether this event (or template) appears on the public Viewer side (defaults to shown when omitted)"
         },
         "createdAt": {
           "type": "string",
@@ -647,6 +665,8 @@
         "heroBrightness": { "type": "number" },
         "lessonsHeroBrightness": { "type": "number" },
         "lessonsDriveFolderLink": { "type": "string", "maxLength": 500 },
+        "homeHeroTitle": { "type": "string", "maxLength": 80 },
+        "pastorsHeartImageFocus": { "type": "string", "enum": ["top", "center", "bottom"] },
         "initialAccountCreated": { "type": "boolean" },
         "viewerMode": { "type": "string", "enum": ["open", "passcode"] },
         "viewerPasscodeConfigured": { "type": "boolean" },

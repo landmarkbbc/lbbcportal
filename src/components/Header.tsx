@@ -117,7 +117,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onNavigate, onOpenVi
 
   const headerClassName = !isViewer
     ? 'sticky top-0 z-40 w-full bg-surface border-b border-subtle shadow-xs select-none'
-    : 'sticky top-0 md:static z-40 w-full bg-surface text-main border-b border-subtle select-none';
+    : 'sticky top-0 z-40 w-full bg-surface text-main border-b border-subtle select-none';
 
   const viewerFocusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50';
 

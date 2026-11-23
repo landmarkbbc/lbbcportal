@@ -1,4 +1,4 @@
-import { AccentColor, ColorScheme, LoginBackgroundConfig, PublicBranding, ThemeBase } from '../types';
+import { AccentColor, ColorScheme, LoginBackgroundConfig, PastorsHeartImageFocus, PublicBranding, ThemeBase } from '../types';
 import { normalizeAppearance } from './themes';
 
 const BRANDING_CACHE_KEY = 'lbbc_cached_public_branding_v1';
@@ -46,6 +46,20 @@ export function isValidChurchLogo(val: unknown): val is string {
 }
 
 export const DEFAULT_HERO_BRIGHTNESS = 100;
+export const HOME_HERO_TITLE_MAX = 80;
+export const DEFAULT_PASTORS_HEART_IMAGE_FOCUS: PastorsHeartImageFocus = 'center';
+
+export function normalizeHomeHeroTitle(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, HOME_HERO_TITLE_MAX);
+}
+
+export function normalizePastorsHeartFocus(val: unknown): PastorsHeartImageFocus {
+  if (val === 'top' || val === 'bottom' || val === 'center') {
+    return val;
+  }
+  return DEFAULT_PASTORS_HEART_IMAGE_FOCUS;
+}
 
 export function clampLoginDimming(val: unknown): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return 20;

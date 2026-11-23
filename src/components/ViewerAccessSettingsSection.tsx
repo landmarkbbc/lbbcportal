@@ -15,6 +15,12 @@ import { useData } from '../context/DataContext';
 import { ViewerPasscodeKind } from '../types';
 import { ConfirmModal } from './ConfirmModal';
 import { Spinner } from './LoadingIndicator';
+import { CollapsibleSettingsCard } from './CollapsibleSettingsCard';
+
+interface ViewerAccessSettingsSectionProps {
+  isOpen?: boolean;
+  onToggle?: () => void;
+}
 
 type ViewerAccessCardChoice = 'open' | 'random' | 'custom';
 
@@ -42,7 +48,10 @@ function isEasyToGuessPasscode(code: string): boolean {
   return false;
 }
 
-export const ViewerAccessSettingsSection: React.FC = () => {
+export const ViewerAccessSettingsSection: React.FC<ViewerAccessSettingsSectionProps> = ({
+  isOpen = true,
+  onToggle = () => {},
+}) => {
   const { publicBranding, publicBrandingExists } = useAuth();
   const {
     viewerSettings,
@@ -209,24 +218,22 @@ export const ViewerAccessSettingsSection: React.FC = () => {
 
   return (
     <>
-      <div className="bg-surface rounded-2xl border border-subtle shadow-card p-6 space-y-6">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div>
-            <h2 className="text-base font-semibold text-main flex items-center gap-2">
-              <Shield className="w-4 h-4 text-accent" />
-              <span>Viewer Access</span>
-            </h2>
-            <p className="text-xs text-sec mt-1">
-              Control how church members view read-only schedules, services, and the calendar when they open the site.
-            </p>
-          </div>
-          {savingViewerSettings && (
+      <CollapsibleSettingsCard
+        id="viewer-access"
+        title="Viewer Access"
+        subtitle="Control how church members view read-only schedules, services, and the calendar when they open the site."
+        icon={<Shield className="w-4 h-4 text-accent" />}
+        isOpen={isOpen}
+        onToggle={onToggle}
+        headerRight={
+          savingViewerSettings ? (
             <span className="inline-flex items-center gap-1.5 text-xs text-sec font-medium">
               <Spinner size="xs" variant="accent" />
               <span>Saving...</span>
             </span>
-          )}
-        </div>
+          ) : undefined
+        }
+      >
 
         {/* Access Mode: Three equal cards in a row (stacked on phones) */}
         <div className="space-y-2.5">
@@ -480,7 +487,7 @@ export const ViewerAccessSettingsSection: React.FC = () => {
             Soon
           </span>
         </div>
-      </div>
+      </CollapsibleSettingsCard>
 
       {/* Confirm easy-to-guess custom code */}
       <ConfirmModal

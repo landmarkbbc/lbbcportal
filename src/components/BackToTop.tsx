@@ -167,7 +167,7 @@ export const BackToTop: React.FC<BackToTopProps> = ({ hidden = false }) => {
   return (
     <div
       className="fixed left-0 right-0 z-30 flex justify-center pointer-events-none px-4"
-      style={{ top: 'max(77px, calc(env(safe-area-inset-top, 0px) + 12px))' }}
+      style={{ top: 'max(77px, calc(env(safe-area-inset-top, 0px) + 77px))' }}
     >
       <button
         type="button"

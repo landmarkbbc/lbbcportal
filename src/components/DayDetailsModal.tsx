@@ -13,7 +13,8 @@ import {
   Circle,
   Moon,
   CheckSquare,
-  Repeat
+  Repeat,
+  EyeOff
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -387,9 +388,17 @@ export const DayDetailsModal: React.FC<DayDetailsModalProps> = ({
                                 {occ.serviceKind === 'activity' ? 'Regular Activity' : 'Regular Service'}
                               </span>
                             ) : (
-                              <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-accent-tint text-accent border border-accent/20">
-                                {occ.category || 'Event'}
-                              </span>
+                              <>
+                                <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-accent-tint text-accent border border-accent/20">
+                                  {occ.category || 'Event'}
+                                </span>
+                                {!isViewer && events.find(e => e.id === occ.sourceId)?.showOnViewer === false && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800/80">
+                                    <EyeOff className="w-3 h-3 shrink-0" />
+                                    <span>Hidden from Viewer</span>
+                                  </span>
+                                )}
+                              </>
                             )}
                           </div>
 

@@ -365,6 +365,10 @@ select optgroup {
   color: var(--text-primary);
 }
 
+html {
+  scroll-padding-top: 76px;
+}
+
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);

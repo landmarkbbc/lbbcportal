@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Megaphone, Pin } from 'lucide-react';
+import { Pin } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { Announcement } from '../types';
 import { getTodayString } from '../lib/dateTime';
 import { linkifyPlainText } from '../lib/linkifyText';
+import { ViewerSectionHeader } from './ViewerSectionHeader';
 
 function formatPostedDate(iso: string): string {
   if (!iso) return '';
@@ -116,22 +117,11 @@ export const ViewerAnnouncementsSection: React.FC = () => {
   }
 
   return (
-    <section className="space-y-4 viewer-home-section viewer-home-s4" aria-label="Church announcements">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-accent-tint text-accent flex items-center justify-center shrink-0">
-            <Megaphone className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-main tracking-tight">
-              Announcements
-            </h2>
-            <p className="text-xs text-sec mt-0.5">
-              Latest updates and notices from church leadership
-            </p>
-          </div>
-        </div>
-      </div>
+    <section className="space-y-6 viewer-home-section viewer-home-s2" aria-label="Church announcements">
+      <ViewerSectionHeader
+        title="Announcements"
+        subtitle="Latest updates and notices from church leadership"
+      />
 
       <div className="grid grid-cols-1 gap-3.5">
         {activeAnnouncements.map((item) => (

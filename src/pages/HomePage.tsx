@@ -22,7 +22,7 @@ import {
   UserCheck,
   Inbox,
   Database,
-  HeartHandshake
+  EyeOff
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -53,6 +53,7 @@ import { PageLoading, Spinner } from '../components/LoadingIndicator';
 import { ViewerHero } from '../components/ViewerHero';
 import { ViewerAnnouncementsSection } from '../components/ViewerAnnouncementsSection';
 import { ViewerPastorsHeartSection } from '../components/ViewerPastorsHeartSection';
+import { ViewerSectionHeader } from '../components/ViewerSectionHeader';
 import { getReadableViewerTitleColor } from '../lib/colorContrast';
 
 interface HomePageProps {
@@ -576,6 +577,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
 
   const activeBannerUrl = bannerImage || settings.bannerImage;
   const displayChurchName = settings.churchName || publicBranding.churchName || 'Our Church';
+  const heroTitle =
+    (settings.homeHeroTitle || publicBranding.homeHeroTitle || '').trim() || displayChurchName;
   const welcomeLine =
     (settings.homeWelcomeLine || publicBranding.homeWelcomeLine || '').trim() ||
     `Welcome to ${displayChurchName}`;
@@ -613,6 +616,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
         <>
           <ViewerHero
             churchName={displayChurchName}
+            heroTitle={heroTitle}
             welcomeLine={welcomeLine}
             bannerUrl={activeBannerUrl}
             heroBrightness={settings.heroBrightness}
@@ -637,17 +641,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
                   </div>
                 </div>
               )}
-
-              <div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('prayer-wall')}
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium text-sec hover:text-accent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-                >
-                  <HeartHandshake className="w-3.5 h-3.5 text-accent shrink-0" />
-                  <span>Prayer Wall (Coming Soon)</span>
-                </button>
-              </div>
             </div>
           </section>
         </>
@@ -723,7 +716,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
         </div>
       )}
 
-      <div className={isViewer ? 'max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 pb-8 space-y-8 sm:space-y-10' : 'space-y-6 sm:space-y-8'}>
+      <div className={isViewer ? 'max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 pb-8 space-y-12 sm:space-y-16' : 'space-y-6 sm:space-y-8'}>
+
+      {/* =========================================================================
+          1b. ANNOUNCEMENTS (Viewer only, right below Intro & Bible Verse; hidden when empty)
+         ========================================================================= */}
+      {isViewer && <ViewerAnnouncementsSection />}
 
       {/* =========================================================================
           REMINDERS PANEL (near top of dashboard below banner)
@@ -827,7 +825,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
              - Desktop (lg+): Side by side in one row, equal height
              - Tablets & Phones: Stacked (Calendar first, then Birthdays)
          ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 lg:gap-6 lg:items-stretch viewer-home-section viewer-home-s2">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 lg:gap-6 lg:items-stretch viewer-home-section viewer-home-s3">
         {/* LEFT (60%): Compact Month Calendar */}
         <div className="lg:col-span-3">
           <CompactMonthCalendar
@@ -846,20 +844,34 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
               isViewer ? 'viewer-card' : 'bg-surface border border-subtle rounded-2xl shadow-card'
             }`}
           >
-            <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b border-subtle">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="p-1.5 rounded-lg bg-pink-100 text-pink-600 dark:bg-pink-950/60 dark:text-pink-400 shrink-0">
-                  <Cake className="w-4 h-4" />
-                </div>
-                <h2 className="text-sm sm:text-base font-bold text-main tracking-tight truncate">
-                  Birthdays This Month
-                </h2>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-pink-100 dark:bg-pink-950/60 text-pink-800 dark:text-pink-300 border border-pink-300 dark:border-pink-800 shrink-0 tabular-nums">
-                  {birthdaysThisMonth.length}
-                </span>
+            {isViewer ? (
+              <div className="shrink-0 pb-4 border-b border-subtle">
+                <ViewerSectionHeader
+                  size="card"
+                  title="Birthdays This Month"
+                  subtitle={
+                    birthdaysThisMonth.length === 0
+                      ? 'No birthdays this month'
+                      : `${birthdaysThisMonth.length} ${
+                          birthdaysThisMonth.length === 1 ? 'birthday' : 'birthdays'
+                        } this month`
+                  }
+                />
               </div>
+            ) : (
+              <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b border-subtle">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="p-1.5 rounded-lg bg-pink-100 text-pink-600 dark:bg-pink-950/60 dark:text-pink-400 shrink-0">
+                    <Cake className="w-4 h-4" />
+                  </div>
+                  <h2 className="text-sm sm:text-base font-bold text-main tracking-tight truncate">
+                    Birthdays This Month
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-pink-100 dark:bg-pink-950/60 text-pink-800 dark:text-pink-300 border border-pink-300 dark:border-pink-800 shrink-0 tabular-nums">
+                    {birthdaysThisMonth.length}
+                  </span>
+                </div>
 
-              {!isViewer && (
                 <button
                   type="button"
                   onClick={() => onNavigate('people-ministries')}
@@ -868,8 +880,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
                   <span>Members List</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
             {birthdaysThisMonth.length === 0 ? (
               <div className="mt-3 flex-1 flex items-center justify-center p-6 text-center text-xs text-mut bg-subtle/50 rounded-xl border border-subtle">
@@ -930,28 +942,41 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
       {/* =========================================================================
           5. UPCOMING (Horizontal row of up to 4 cards: 3 services + 1 event)
          ========================================================================= */}
-      <div className="space-y-4 viewer-home-section viewer-home-s3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-main tracking-tight">
-              Upcoming
-            </h2>
-            <p className="text-xs text-sec mt-0.5">
-              Live schedule of regular church services and upcoming events
-            </p>
+      <div className="space-y-6 viewer-home-section viewer-home-s4">
+        {isViewer ? (
+          <ViewerSectionHeader
+            title="Upcoming"
+            subtitle="Live schedule of regular church services and upcoming events"
+            action={
+              <button
+                type="button"
+                onClick={() => onNavigate('calendar')}
+                className="text-xs font-semibold text-accent hover:underline flex items-center gap-1 cursor-pointer shrink-0 min-h-[40px] px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              >
+                <span>Open Calendar</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            }
+          />
+        ) : (
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-main tracking-tight">
+                Upcoming
+              </h2>
+              <p className="text-xs text-sec mt-0.5">
+                Live schedule of regular church services and upcoming events
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigate('calendar')}
+              className="text-xs font-semibold text-accent hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <span>Open Calendar</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button
-            onClick={() => onNavigate('calendar')}
-            className={`text-xs font-semibold text-accent hover:underline flex items-center gap-1 cursor-pointer shrink-0 ${
-              isViewer
-                ? 'min-h-[44px] px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50'
-                : ''
-            }`}
-          >
-            <span>Open Calendar</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch viewer-stagger-cards">
           {/* Regular Service Cards (Up to 3 next occurrences across future weeks) */}
@@ -1143,7 +1168,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-semibold text-accent uppercase tracking-wider">
                         {isToday ? 'Today · ' : ''}
                         {formatDate(upcomingEvent.date, { weekday: 'short', month: 'short', day: 'numeric' })}
@@ -1151,6 +1176,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
                       <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-accent-tint text-accent uppercase tracking-wider">
                         Event
                       </span>
+                      {!isViewer && events.find(e => e.id === upcomingEvent.sourceId)?.showOnViewer === false && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800/80">
+                          <EyeOff className="w-3 h-3 shrink-0" />
+                          <span>Hidden from Viewer</span>
+                        </span>
+                      )}
                     </div>
                     {!isViewer && (
                       <span
@@ -1270,12 +1301,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
       </div>
 
       {/* =========================================================================
-          5b. ANNOUNCEMENTS (Viewer only, below Upcoming; hidden when empty)
-         ========================================================================= */}
-      {isViewer && <ViewerAnnouncementsSection />}
-
-      {/* =========================================================================
-          5c. FROM THE PASTOR'S HEART (Viewer only, below Announcements; hidden when empty)
+          5b. FROM THE PASTOR'S HEART (Viewer only, below Upcoming; hidden when empty)
          ========================================================================= */}
       {isViewer && <ViewerPastorsHeartSection />}
 

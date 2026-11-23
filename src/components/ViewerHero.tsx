@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { clampHeroBrightness } from '../lib/brandingCache';
+import { useHeroParallax } from '../lib/useHeroParallax';
 
 interface ViewerHeroProps {
   churchName: string;
+  heroTitle?: string;
   welcomeLine: string;
   bannerUrl?: string;
   heroBrightness?: number;
@@ -11,25 +13,38 @@ interface ViewerHeroProps {
 
 export const ViewerHero: React.FC<ViewerHeroProps> = ({
   churchName,
+  heroTitle,
   welcomeLine,
   bannerUrl,
   heroBrightness,
 }) => {
   const effectiveBrightness = clampHeroBrightness(heroBrightness);
+  const displayHeroTitle = (heroTitle || '').trim() || churchName;
+  const heroRef = useRef<HTMLElement | null>(null);
+  const mediaRef = useRef<HTMLDivElement | null>(null);
+
+  useHeroParallax(heroRef, mediaRef, Boolean(bannerUrl));
 
   return (
     <section
-      aria-label={churchName}
+      ref={heroRef}
+      aria-label={displayHeroTitle}
       className="relative w-full min-h-[60svh] md:min-h-[70svh] flex flex-col items-center justify-center overflow-hidden select-none viewer-home-section viewer-home-s1"
     >
       {bannerUrl ? (
-        <img
-          src={bannerUrl}
-          alt={churchName}
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center"
-          style={{ filter: `brightness(${effectiveBrightness}%)` }}
-        />
+        <div
+          ref={mediaRef}
+          aria-hidden="true"
+          className="absolute -top-[24%] -bottom-[24%] inset-x-0 pointer-events-none will-change-transform"
+        >
+          <img
+            src={bannerUrl}
+            alt={displayHeroTitle}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-center"
+            style={{ filter: `brightness(${effectiveBrightness}%)` }}
+          />
+        </div>
       ) : (
         <div
           aria-hidden="true"
@@ -48,7 +63,7 @@ export const ViewerHero: React.FC<ViewerHeroProps> = ({
             textShadow: '0 2px 18px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.45)',
           }}
         >
-          {churchName}
+          {displayHeroTitle}
         </h1>
         <p
           className="text-base sm:text-xl font-normal text-white/95 max-w-2xl mx-auto leading-relaxed text-pretty"
