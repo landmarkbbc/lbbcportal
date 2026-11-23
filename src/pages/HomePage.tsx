@@ -822,43 +822,135 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
 
       {/* =========================================================================
           3. MONTHLY CALENDAR (60%) & BIRTHDAYS THIS MONTH (40%)
-             - Desktop (lg+): Side by side in one row, equal height
+             - Desktop (lg+): Side by side in one row, equal height, titles above cards
              - Tablets & Phones: Stacked (Calendar first, then Birthdays)
          ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 lg:gap-6 lg:items-stretch viewer-home-section viewer-home-s3">
-        {/* LEFT (60%): Compact Month Calendar */}
-        <div className="lg:col-span-3">
-          <CompactMonthCalendar
-            people={people}
-            selectedDate={selectedDayDate}
-            onSelectDay={(d) => setSelectedDayDate(d)}
-            onFullView={() => onNavigate('calendar')}
-            isViewer={isViewer}
-          />
-        </div>
+      {isViewer ? (
+        <div className="grid grid-cols-1 lg:grid-cols-5 lg:gap-x-6 lg:gap-y-5 viewer-home-section viewer-home-s3">
+          {/* LEFT HEADER: Monthly Calendar + Full View outside the card */}
+          <div className="lg:col-span-3 lg:col-start-1 lg:row-start-1 mb-4 lg:mb-0">
+            <div className="relative flex flex-col items-center text-center">
+              <h2 className="text-[1.75rem] sm:text-[2.125rem] font-bold text-main tracking-tight leading-tight text-center text-balance sm:px-24">
+                Monthly Calendar
+              </h2>
+              <div
+                aria-hidden="true"
+                className="w-16 h-[3px] rounded-full bg-accent mx-auto mt-2.5"
+              />
+              <button
+                type="button"
+                onClick={() => onNavigate('calendar')}
+                className="mt-2 sm:mt-0 sm:absolute sm:right-0 sm:top-0.5 text-xs font-semibold text-accent hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0 min-h-[36px] sm:min-h-[40px] px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              >
+                <span>Full View</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
 
-        {/* RIGHT (40%): Birthdays This Month (scrolls inside box if longer than calendar) */}
-        <div className="lg:col-span-2 relative">
-          <div
-            className={`p-4 sm:p-5 flex flex-col lg:absolute lg:inset-0 overflow-hidden ${
-              isViewer ? 'viewer-card' : 'bg-surface border border-subtle rounded-2xl shadow-card'
-            }`}
-          >
-            {isViewer ? (
-              <div className="shrink-0 pb-4 border-b border-subtle">
-                <ViewerSectionHeader
-                  size="card"
-                  title="Birthdays This Month"
-                  subtitle={
-                    birthdaysThisMonth.length === 0
-                      ? 'No birthdays this month'
-                      : `${birthdaysThisMonth.length} ${
-                          birthdaysThisMonth.length === 1 ? 'birthday' : 'birthdays'
-                        } this month`
-                  }
-                />
-              </div>
-            ) : (
+          {/* LEFT (60%): Compact Month Calendar */}
+          <div className="lg:col-span-3 lg:col-start-1 lg:row-start-2">
+            <CompactMonthCalendar
+              people={people}
+              selectedDate={selectedDayDate}
+              onSelectDay={(d) => setSelectedDayDate(d)}
+              onFullView={() => onNavigate('calendar')}
+              isViewer={true}
+            />
+          </div>
+
+          {/* RIGHT HEADER: Birthdays This Month outside the card */}
+          <div className="lg:col-span-2 lg:col-start-4 lg:row-start-1 mt-10 lg:mt-0 mb-4 lg:mb-0">
+            <ViewerSectionHeader
+              title="Birthdays This Month"
+              subtitle={
+                birthdaysThisMonth.length === 0
+                  ? 'No birthdays this month'
+                  : `${birthdaysThisMonth.length} ${
+                      birthdaysThisMonth.length === 1 ? 'birthday' : 'birthdays'
+                    } this month`
+              }
+            />
+          </div>
+
+          {/* RIGHT (40%): Birthdays This Month (scrolls inside box if longer than calendar) */}
+          <div className="lg:col-span-2 lg:col-start-4 lg:row-start-2 relative">
+            <div className="p-4 sm:p-5 flex flex-col lg:absolute lg:inset-0 overflow-hidden viewer-card">
+              {birthdaysThisMonth.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center p-6 text-center text-xs text-mut bg-subtle/50 rounded-xl border border-subtle">
+                  No birthdays this month.
+                </div>
+              ) : (
+                <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5 max-h-[340px] lg:max-h-none viewer-stagger-rows">
+                  {birthdaysThisMonth.map((person) => {
+                    const monthShort = today.toLocaleDateString(undefined, { month: 'short' });
+
+                    return (
+                      <div
+                        key={person.id}
+                        className={`px-2.5 py-2 rounded-xl border transition-all flex items-center justify-between gap-2.5 ${
+                          person.isToday
+                            ? 'border-pink-300 dark:border-pink-800 bg-pink-50/40 dark:bg-pink-950/30 ring-1 ring-pink-400/40 shadow-2xs'
+                            : 'border-subtle bg-surface hover:bg-subtle/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 ${
+                              person.isToday
+                                ? 'bg-pink-500 text-white shadow-2xs'
+                                : 'bg-subtle text-sec border border-subtle'
+                            }`}
+                          >
+                            {person.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-xs font-semibold text-main truncate">
+                              {person.name}
+                            </span>
+                            {person.isToday && (
+                              <span title="Celebrating Today!" className="shrink-0">
+                                <Cake className="w-3.5 h-3.5 text-pink-500" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-lg border tabular-nums ${
+                              person.isToday
+                                ? 'bg-pink-500 text-white border-pink-500'
+                                : 'bg-subtle text-sec border-subtle'
+                            }`}
+                          >
+                            {monthShort} {person.displayDay}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 lg:gap-6 lg:items-stretch viewer-home-section viewer-home-s3">
+          {/* LEFT (60%): Compact Month Calendar */}
+          <div className="lg:col-span-3">
+            <CompactMonthCalendar
+              people={people}
+              selectedDate={selectedDayDate}
+              onSelectDay={(d) => setSelectedDayDate(d)}
+              onFullView={() => onNavigate('calendar')}
+              isViewer={false}
+            />
+          </div>
+
+          {/* RIGHT (40%): Birthdays This Month (scrolls inside box if longer than calendar) */}
+          <div className="lg:col-span-2 relative">
+            <div className="p-4 sm:p-5 flex flex-col lg:absolute lg:inset-0 overflow-hidden bg-surface border border-subtle rounded-2xl shadow-card">
               <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b border-subtle">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="p-1.5 rounded-lg bg-pink-100 text-pink-600 dark:bg-pink-950/60 dark:text-pink-400 shrink-0">
@@ -881,63 +973,63 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenVisitorsTo
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-            )}
 
-            {birthdaysThisMonth.length === 0 ? (
-              <div className="mt-3 flex-1 flex items-center justify-center p-6 text-center text-xs text-mut bg-subtle/50 rounded-xl border border-subtle">
-                No birthdays this month.
-              </div>
-            ) : (
-              <div className="mt-2.5 flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5 max-h-[340px] lg:max-h-none viewer-stagger-rows">
-                {birthdaysThisMonth.map((person) => {
-                  const monthShort = today.toLocaleDateString(undefined, { month: 'short' });
+              {birthdaysThisMonth.length === 0 ? (
+                <div className="mt-3 flex-1 flex items-center justify-center p-6 text-center text-xs text-mut bg-subtle/50 rounded-xl border border-subtle">
+                  No birthdays this month.
+                </div>
+              ) : (
+                <div className="mt-2.5 flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5 max-h-[340px] lg:max-h-none viewer-stagger-rows">
+                  {birthdaysThisMonth.map((person) => {
+                    const monthShort = today.toLocaleDateString(undefined, { month: 'short' });
 
-                  return (
-                    <div
-                      key={person.id}
-                      className={`px-2.5 py-2 rounded-xl border transition-all flex items-center justify-between gap-2.5 ${
-                        person.isToday
-                          ? 'border-pink-300 dark:border-pink-800 bg-pink-50/40 dark:bg-pink-950/30 ring-1 ring-pink-400/40 shadow-2xs'
-                          : 'border-subtle bg-surface hover:bg-subtle/60'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 ${
+                    return (
+                      <div
+                        key={person.id}
+                        className={`px-2.5 py-2 rounded-xl border transition-all flex items-center justify-between gap-2.5 ${
                           person.isToday
-                            ? 'bg-pink-500 text-white shadow-2xs'
-                            : 'bg-subtle text-sec border border-subtle'
-                        }`}>
-                          {person.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-xs font-semibold text-main truncate">
-                            {person.name}
-                          </span>
-                          {person.isToday && (
-                            <span title="Celebrating Today!" className="shrink-0">
-                              <Cake className="w-3.5 h-3.5 text-pink-500" />
+                            ? 'border-pink-300 dark:border-pink-800 bg-pink-50/40 dark:bg-pink-950/30 ring-1 ring-pink-400/40 shadow-2xs'
+                            : 'border-subtle bg-surface hover:bg-subtle/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 ${
+                            person.isToday
+                              ? 'bg-pink-500 text-white shadow-2xs'
+                              : 'bg-subtle text-sec border border-subtle'
+                          }`}>
+                            {person.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-xs font-semibold text-main truncate">
+                              {person.name}
                             </span>
-                          )}
+                            {person.isToday && (
+                              <span title="Celebrating Today!" className="shrink-0">
+                                <Cake className="w-3.5 h-3.5 text-pink-500" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-lg border tabular-nums ${
+                            person.isToday
+                              ? 'bg-pink-500 text-white border-pink-500'
+                              : 'bg-subtle text-sec border-subtle'
+                          }`}>
+                            {monthShort} {person.displayDay}
+                          </span>
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-lg border tabular-nums ${
-                          person.isToday
-                            ? 'bg-pink-500 text-white border-pink-500'
-                            : 'bg-subtle text-sec border-subtle'
-                        }`}>
-                          {monthShort} {person.displayDay}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* =========================================================================
           5. UPCOMING (Horizontal row of up to 4 cards: 3 services + 1 event)

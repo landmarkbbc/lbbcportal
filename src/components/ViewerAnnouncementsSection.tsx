@@ -46,39 +46,39 @@ const ViewerAnnouncementCard: React.FC<{ announcement: Announcement }> = ({ anno
 
   return (
     <article
-      className={`viewer-card p-4 sm:p-5 space-y-2.5 transition-colors ${
+      className={`viewer-card p-4 sm:p-5 space-y-2.5 transition-colors text-center ${
         announcement.pinned ? 'border-accent/35' : ''
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-2 min-w-0">
+      <div className="space-y-1 text-center">
+        <h3 className="text-[15px] sm:text-base font-bold text-main leading-snug break-words text-center">
           {announcement.pinned && (
             <span
-              className="mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-md bg-accent-tint text-accent shrink-0"
+              className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-accent-tint text-accent align-middle mr-1.5 -mt-0.5"
               title="Pinned announcement"
               aria-label="Pinned"
             >
               <Pin className="w-3 h-3" />
             </span>
           )}
-          <h3 className="text-[15px] sm:text-base font-bold text-main leading-snug break-words">
-            {announcement.title}
-          </h3>
-        </div>
+          <span>{announcement.title}</span>
+        </h3>
         {postedLabel && (
-          <time
-            dateTime={announcement.createdAt}
-            className="text-xs text-mut whitespace-nowrap shrink-0 tabular-nums pt-0.5"
-          >
-            {postedLabel}
-          </time>
+          <div>
+            <time
+              dateTime={announcement.createdAt}
+              className="text-xs text-mut whitespace-nowrap tabular-nums"
+            >
+              {postedLabel}
+            </time>
+          </div>
         )}
       </div>
 
-      <div className="space-y-1.5">
+      <div className="space-y-1.5 text-center">
         <p
           ref={textRef}
-          className={`text-sm text-sec leading-relaxed whitespace-pre-wrap break-words ${
+          className={`text-sm text-sec leading-relaxed whitespace-pre-wrap break-words text-center ${
             expanded ? '' : 'line-clamp-4'
           }`}
         >
@@ -86,13 +86,15 @@ const ViewerAnnouncementCard: React.FC<{ announcement: Announcement }> = ({ anno
         </p>
 
         {(isClamped || expanded) && (
-          <button
-            type="button"
-            onClick={() => setExpanded(prev => !prev)}
-            className="text-xs font-semibold text-accent hover:underline py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded-md"
-          >
-            {expanded ? 'Show less' : 'Read more'}
-          </button>
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => setExpanded(prev => !prev)}
+              className="text-xs font-semibold text-accent hover:underline py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded-md"
+            >
+              {expanded ? 'Show less' : 'Read more'}
+            </button>
+          </div>
         )}
       </div>
     </article>
