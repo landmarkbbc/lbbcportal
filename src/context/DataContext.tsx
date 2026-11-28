@@ -438,25 +438,22 @@ function isPublicBrandingOutOfSync(
 }
 
 const VIEWER_PREFS_STORAGE_KEY = 'lbbc_viewer_device_prefs_v1';
+const VIEWER_PREFS_RESET_VERSION_KEY = 'lbbc_viewer_theme_reset_v';
+const VIEWER_PREFS_RESET_VERSION = '2';
 
 interface ViewerDevicePrefs {
   colorScheme?: ColorScheme;
 }
 
-function getDevicePreferredColorScheme(): ColorScheme {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return 'light';
-  }
-  try {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  } catch {
-    return 'light';
-  }
-}
-
 function loadViewerDevicePrefs(): ViewerDevicePrefs {
   if (typeof window === 'undefined') return {};
   try {
+    const resetVersion = window.localStorage.getItem(VIEWER_PREFS_RESET_VERSION_KEY);
+    if (resetVersion !== VIEWER_PREFS_RESET_VERSION) {
+      window.localStorage.removeItem(VIEWER_PREFS_STORAGE_KEY);
+      window.localStorage.setItem(VIEWER_PREFS_RESET_VERSION_KEY, VIEWER_PREFS_RESET_VERSION);
+      return {};
+    }
     const raw = window.localStorage.getItem(VIEWER_PREFS_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as { colorScheme?: unknown };
@@ -473,6 +470,7 @@ function loadViewerDevicePrefs(): ViewerDevicePrefs {
 function saveViewerDevicePrefs(prefs: ViewerDevicePrefs): void {
   if (typeof window === 'undefined') return;
   try {
+    window.localStorage.setItem(VIEWER_PREFS_RESET_VERSION_KEY, VIEWER_PREFS_RESET_VERSION);
     window.localStorage.setItem(VIEWER_PREFS_STORAGE_KEY, JSON.stringify({ colorScheme: prefs.colorScheme }));
   } catch {
     // Ignore storage quota or private browsing errors cleanly
@@ -599,7 +597,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const baseBrandingAppearance = normalizeAppearance(publicBranding.theme, publicBranding.colorScheme);
   const secretaryAppearance = normalizeAppearance(settings.theme, settings.colorScheme);
-  const viewerColorScheme: ColorScheme = viewerPrefs.colorScheme ?? getDevicePreferredColorScheme();
+  const viewerColorScheme: ColorScheme = viewerPrefs.colorScheme ?? 'light';
   const viewerTheme: ThemeBase = resolveViewerThemeId(viewerColorScheme);
 
   const activeTheme: ThemeBase = isViewer
