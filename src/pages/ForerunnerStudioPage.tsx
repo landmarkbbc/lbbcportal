@@ -1045,6 +1045,7 @@ export const ForerunnerStudioPage: React.FC<ForerunnerStudioPageProps> = () => {
                         onChange={setContentHtml}
                         photos={photos}
                         settings={forerunnerSettings}
+                        onPassageDetected={(detected) => setPassage(detected)}
                       />
                     </div>
                   )}

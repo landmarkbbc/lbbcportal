@@ -166,21 +166,26 @@ export const ForerunnerPreview: React.FC<ForerunnerPreviewProps> = ({
                     key={idx}
                     className="leading-[1.18]"
                     style={{
-                      textAlign: p.align === 'center' ? 'center' : p.align === 'right' ? 'right' : 'justify',
-                      textIndent: p.isFirstLineIndent ? '1.5em' : '0'
+                      textAlign: p.align === 'center' ? 'center' : p.align === 'right' ? 'right' : p.align === 'left' ? 'left' : 'justify',
+                      textIndent: p.isFirstLineIndent ? '1.5em' : '0',
+                      paddingLeft: p.isList && p.listLevel ? `${p.listLevel * 1.25}em` : undefined
                     }}
                   >
                     {p.isList && p.listNumber && <b>{p.listNumber}</b>}
-                    {p.runs.map((r, rIdx) => (
-                      <span
-                        key={rIdx}
-                        className={`${r.bold ? 'font-bold' : ''} ${r.italic ? 'italic' : ''} ${
-                          r.underline ? 'underline' : ''
-                        }`}
-                      >
-                        {r.text}
-                      </span>
-                    ))}
+                    {p.runs.map((r, rIdx) =>
+                      r.isLineBreak ? (
+                        <br key={rIdx} />
+                      ) : (
+                        <span
+                          key={rIdx}
+                          className={`${r.bold ? 'font-bold' : ''} ${r.italic ? 'italic' : ''} ${
+                            r.underline ? 'underline' : ''
+                          }`}
+                        >
+                          {r.text}
+                        </span>
+                      )
+                    )}
                   </div>
                 ))}
               </div>
@@ -238,21 +243,26 @@ export const ForerunnerPreview: React.FC<ForerunnerPreviewProps> = ({
                         key={idx}
                         className="leading-[1.18]"
                         style={{
-                          textAlign: p.align === 'center' ? 'center' : p.align === 'right' ? 'right' : 'justify',
-                          textIndent: p.isFirstLineIndent && idx !== 0 ? '1.5em' : '0'
+                          textAlign: p.align === 'center' ? 'center' : p.align === 'right' ? 'right' : p.align === 'left' ? 'left' : 'justify',
+                          textIndent: p.isFirstLineIndent && idx !== 0 ? '1.5em' : '0',
+                          paddingLeft: p.isList && p.listLevel ? `${p.listLevel * 1.25}em` : undefined
                         }}
                       >
                         {p.isList && p.listNumber && <b>{p.listNumber}</b>}
-                        {p.runs.map((r, rIdx) => (
-                          <span
-                            key={rIdx}
-                            className={`${r.bold ? 'font-bold' : ''} ${r.italic ? 'italic' : ''} ${
-                              r.underline ? 'underline' : ''
-                            }`}
-                          >
-                            {r.text}
-                          </span>
-                        ))}
+                        {p.runs.map((r, rIdx) =>
+                          r.isLineBreak ? (
+                            <br key={rIdx} />
+                          ) : (
+                            <span
+                              key={rIdx}
+                              className={`${r.bold ? 'font-bold' : ''} ${r.italic ? 'italic' : ''} ${
+                                r.underline ? 'underline' : ''
+                              }`}
+                            >
+                              {r.text}
+                            </span>
+                          )
+                        )}
                       </div>
                     ))}
                   </div>
@@ -276,21 +286,26 @@ export const ForerunnerPreview: React.FC<ForerunnerPreviewProps> = ({
                         key={idx}
                         className="leading-[1.18]"
                         style={{
-                          textAlign: p.align === 'center' ? 'center' : p.align === 'right' ? 'right' : 'justify',
-                          textIndent: p.isFirstLineIndent && idx !== 0 ? '1.5em' : '0'
+                          textAlign: p.align === 'center' ? 'center' : p.align === 'right' ? 'right' : p.align === 'left' ? 'left' : 'justify',
+                          textIndent: p.isFirstLineIndent && idx !== 0 ? '1.5em' : '0',
+                          paddingLeft: p.isList && p.listLevel ? `${p.listLevel * 1.25}em` : undefined
                         }}
                       >
                         {p.isList && p.listNumber && <b>{p.listNumber}</b>}
-                        {p.runs.map((r, rIdx) => (
-                          <span
-                            key={rIdx}
-                            className={`${r.bold ? 'font-bold' : ''} ${r.italic ? 'italic' : ''} ${
-                              r.underline ? 'underline' : ''
-                            }`}
-                          >
-                            {r.text}
-                          </span>
-                        ))}
+                        {p.runs.map((r, rIdx) =>
+                          r.isLineBreak ? (
+                            <br key={rIdx} />
+                          ) : (
+                            <span
+                              key={rIdx}
+                              className={`${r.bold ? 'font-bold' : ''} ${r.italic ? 'italic' : ''} ${
+                                r.underline ? 'underline' : ''
+                              }`}
+                            >
+                              {r.text}
+                            </span>
+                          )
+                        )}
                       </div>
                     ))}
                   </div>

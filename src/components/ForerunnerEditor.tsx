@@ -18,29 +18,50 @@ import {
   Eye,
   X,
   Maximize2,
-  RotateCcw
+  RotateCcw,
+  Upload,
+  FileText,
+  CheckCircle2,
+  AlertTriangle
 } from 'lucide-react';
 import { ForerunnerFormatSettings } from '../types';
 import { cleanAndFormatLessonText } from '../lib/lessonFormatter';
+import {
+  importDocxLesson,
+  ImportedDocxLessonResult,
+  validateLessonDocxFile
+} from '../lib/lessonDocxImporter';
+import { ConfirmModal } from './ConfirmModal';
+import { Spinner } from './LoadingIndicator';
 
 interface ForerunnerEditorProps {
   contentHtml: string;
   onChange: (html: string) => void;
   photos: { id: string; url: string; name: string }[];
   settings?: ForerunnerFormatSettings;
+  onPassageDetected?: (passage: string) => void;
 }
 
 export const ForerunnerEditor: React.FC<ForerunnerEditorProps> = ({
   contentHtml,
   onChange,
   photos,
-  settings
+  settings,
+  onPassageDetected
 }) => {
   const editorRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
   const [unclearCount, setUnclearCount] = useState(0);
   const [previousHtml, setPreviousHtml] = useState<string | null>(null);
   const [showUndo, setShowUndo] = useState(false);
+
+  // Word (.docx) import state
+  const [isDraggingDocx, setIsDraggingDocx] = useState(false);
+  const [isImportingDocx, setIsImportingDocx] = useState(false);
+  const [docxImportError, setDocxImportError] = useState<string | null>(null);
+  const [docxImportSummary, setDocxImportSummary] = useState<string | null>(null);
+  const [pendingDocxFile, setPendingDocxFile] = useState<File | null>(null);
 
   // Sync initial or external content into contentEditable
   useEffect(() => {
@@ -191,28 +212,246 @@ export const ForerunnerEditor: React.FC<ForerunnerEditorProps> = ({
     }
   };
 
+  const hasExistingLessonText = (): boolean => {
+    const html = editorRef.current?.innerHTML ?? contentHtml;
+    if (!html) return false;
+    const stripped = html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!stripped || stripped === 'Type or paste lesson text here...') {
+      return false;
+    }
+    return true;
+  };
+
+  const formatSummaryText = (res: ImportedDocxLessonResult): string => {
+    const parts: string[] = [];
+    parts.push(`${res.paragraphCount} ${res.paragraphCount === 1 ? 'paragraph' : 'paragraphs'}`);
+    if (res.numberedListCount > 0) {
+      parts.push(`${res.numberedListCount} numbered ${res.numberedListCount === 1 ? 'list' : 'lists'}`);
+    }
+    if (res.bulletListCount > 0) {
+      parts.push(`${res.bulletListCount} bulleted ${res.bulletListCount === 1 ? 'list' : 'lists'}`);
+    }
+    if (res.detectedPassage) {
+      parts.push(`passage ${res.detectedPassage}`);
+    }
+
+    const skippedParts: string[] = [];
+    if (res.skippedImages > 0) {
+      skippedParts.push(`${res.skippedImages} ${res.skippedImages === 1 ? 'image' : 'images'}`);
+    }
+    if (res.skippedTables > 0) {
+      skippedParts.push(`${res.skippedTables} ${res.skippedTables === 1 ? 'table' : 'tables'}`);
+    }
+    if (res.skippedHeaders > 0) {
+      skippedParts.push(`${res.skippedHeaders} ${res.skippedHeaders === 1 ? 'header' : 'headers'}`);
+    }
+    if (res.skippedFooters > 0) {
+      skippedParts.push(`${res.skippedFooters} ${res.skippedFooters === 1 ? 'footer' : 'footers'}`);
+    }
+
+    const base = `Imported ${parts.join(', ')}.`;
+    const skippedNote =
+      skippedParts.length > 0
+        ? ` Skipped: ${skippedParts.join(', ')}.`
+        : ' Skipped: 0 images, tables, headers, or footers.';
+    return `${base}${skippedNote}`;
+  };
+
+  const processDocxFile = async (file: File) => {
+    setIsImportingDocx(true);
+    setDocxImportError(null);
+    setDocxImportSummary(null);
+
+    try {
+      const result = await importDocxLesson(file);
+      const currentHtml = editorRef.current?.innerHTML || contentHtml;
+      setPreviousHtml(currentHtml);
+      setShowUndo(true);
+
+      const cleaned = cleanAndFormatLessonText(result.html, {
+        defaultAlignment: settings?.defaultAlignment || 'justified'
+      });
+
+      if (editorRef.current) {
+        editorRef.current.innerHTML = cleaned;
+      }
+      onChange(cleaned);
+      countUnclearSpans();
+
+      if (result.detectedPassage) {
+        onPassageDetected?.(result.detectedPassage);
+      }
+
+      setDocxImportSummary(formatSummaryText(result));
+    } catch (err: any) {
+      setDocxImportError(err?.message || 'Could not import this Word (.docx) file.');
+    } finally {
+      setIsImportingDocx(false);
+    }
+  };
+
+  const handleSelectedDocxFile = (file: File) => {
+    setDocxImportError(null);
+    setDocxImportSummary(null);
+
+    const validation = validateLessonDocxFile(file);
+    if (!validation.valid) {
+      setDocxImportError(validation.error || 'Invalid file.');
+      return;
+    }
+
+    if (hasExistingLessonText()) {
+      setPendingDocxFile(file);
+      return;
+    }
+
+    void processDocxFile(file);
+  };
+
+  const handleDocxInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handleSelectedDocxFile(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleDocxDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingDocx(false);
+    if (isImportingDocx) return;
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      handleSelectedDocxFile(file);
+    }
+  };
+
   return (
-    <div className="space-y-3">
-      {/* Hint above editor with Undo option */}
-      <div className="flex items-center justify-between p-2.5 px-3.5 rounded-xl bg-accent-tint/40 border border-accent/20 text-xs text-sec">
-        <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-accent shrink-0" />
-          <span className="font-medium text-main truncate">
-            Paste your typed lesson here. The app will fix the formatting.
-          </span>
+    <div className="space-y-2.5">
+      {/* Paste Hint + Upload Word (.docx) Alternative */}
+      <div className="flex flex-col gap-2">
+        {/* Existing Paste Hint with Undo option */}
+        <div className="flex items-center justify-between gap-2 w-full min-h-[52px] sm:min-h-[56px] py-2 px-3.5 rounded-xl bg-accent-tint/40 border border-accent/20 text-xs text-sec">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 text-accent shrink-0" />
+            <span className="font-medium text-main leading-snug">
+              Paste your typed lesson here. The app will fix the formatting.
+            </span>
+          </div>
+          {showUndo && (
+            <button
+              type="button"
+              onClick={handleUndoFormatting}
+              className="text-xs text-accent font-semibold hover:underline flex items-center gap-1 cursor-pointer ml-2 shrink-0 whitespace-nowrap"
+              title="Revert smart formatting"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Undo formatting</span>
+            </button>
+          )}
         </div>
-        {showUndo && (
+
+        {/* Word (.docx) Upload + Drag & Drop Area */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isImportingDocx) setIsDraggingDocx(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingDocx(false);
+          }}
+          onDrop={handleDocxDrop}
+          className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 w-full min-h-[64px] sm:min-h-[68px] py-2.5 px-3 rounded-xl border-2 border-dashed transition-colors text-xs ${
+            isDraggingDocx
+              ? 'border-accent bg-accent-tint/50'
+              : 'border-subtle bg-subtle/40 hover:border-accent/40'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+            <FileText className="w-4 h-4 text-accent shrink-0 mt-0.5 sm:mt-0" />
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-main leading-snug">
+                {isDraggingDocx ? 'Drop your .docx lesson here' : 'Drag and drop a Word (.docx) file here, or'}
+              </div>
+              <div className="text-[10.5px] tracking-[-0.01em] xl:whitespace-nowrap text-mut leading-snug mt-0.5">
+                Processed in your browser only. Nothing is uploaded or saved to Firebase.
+              </div>
+            </div>
+          </div>
+
           <button
             type="button"
-            onClick={handleUndoFormatting}
-            className="text-xs text-accent font-semibold hover:underline flex items-center gap-1 cursor-pointer ml-2 shrink-0"
-            title="Revert smart formatting"
+            disabled={isImportingDocx}
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full sm:w-auto justify-center px-2.5 py-1.5 rounded-lg bg-accent text-accent-contrast hover:opacity-95 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-opacity cursor-pointer shrink-0 disabled:opacity-60 whitespace-nowrap"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Undo formatting</span>
+            {isImportingDocx ? (
+              <>
+                <Spinner size="xs" variant="contrast" />
+                <span>Reading...</span>
+              </>
+            ) : (
+              <>
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload Word file (.docx)</span>
+              </>
+            )}
           </button>
-        )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={handleDocxInputChange}
+            disabled={isImportingDocx}
+            className="hidden"
+          />
+        </div>
       </div>
+
+      {/* Import Error Banner */}
+      {docxImportError && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{docxImportError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDocxImportError(null)}
+            className="p-1 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer shrink-0"
+            title="Dismiss"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Import Summary Banner */}
+      {docxImportSummary && (
+        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+            <span>{docxImportSummary}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDocxImportSummary(null)}
+            className="p-1 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/40 cursor-pointer shrink-0"
+            title="Dismiss"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Photo Comparison Bar if photos were uploaded */}
       {photos.length > 0 && (
@@ -374,7 +613,7 @@ export const ForerunnerEditor: React.FC<ForerunnerEditorProps> = ({
           onInput={handleInput}
           onClick={handleEditorClick}
           onPaste={handlePaste}
-          className="p-5 sm:p-7 min-h-[360px] max-h-[600px] overflow-y-auto focus:outline-none text-main leading-relaxed text-sm sm:text-base space-y-2 selection:bg-accent-tint selection:text-accent"
+          className="forerunner-editor-content p-5 sm:p-7 min-h-[360px] max-h-[600px] overflow-y-auto focus:outline-none text-main leading-relaxed text-sm sm:text-base space-y-2 selection:bg-accent-tint selection:text-accent"
           style={{
             textAlign: (settings?.defaultAlignment === 'justified' ? 'justify' : settings?.defaultAlignment) || 'justify',
             fontFamily: settings?.fontName ? `${settings.fontName}, sans-serif` : 'inherit'
@@ -402,6 +641,28 @@ export const ForerunnerEditor: React.FC<ForerunnerEditorProps> = ({
           </div>
         </div>
       )}
+
+      {/* Confirmation Modal before replacing existing editor lesson text */}
+      <ConfirmModal
+        isOpen={Boolean(pendingDocxFile)}
+        title="Replace current lesson text?"
+        message={
+          pendingDocxFile
+            ? `The editor already has lesson text. Uploading "${pendingDocxFile.name}" will replace the current text in the editor.`
+            : ''
+        }
+        confirmLabel="Replace Lesson"
+        cancelLabel="Cancel"
+        isDestructive={false}
+        onConfirm={() => {
+          const target = pendingDocxFile;
+          setPendingDocxFile(null);
+          if (target) {
+            void processDocxFile(target);
+          }
+        }}
+        onCancel={() => setPendingDocxFile(null)}
+      />
     </div>
   );
 };

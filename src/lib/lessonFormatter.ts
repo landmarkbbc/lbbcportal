@@ -37,6 +37,32 @@ export function estimateParagraphLines(p: LessonParagraph, charsPerLine: number)
   if (p.isBlankLine) {
     return 1;
   }
+
+  const hasLineBreaks = p.runs.some(r => r.isLineBreak);
+  if (hasLineBreaks) {
+    const segments: string[] = [''];
+    for (const r of p.runs) {
+      if (r.isLineBreak) {
+        segments.push('');
+      } else {
+        segments[segments.length - 1] += r.text;
+      }
+    }
+    let totalLines = 0;
+    segments.forEach((seg, idx) => {
+      const prefixLen = idx === 0 && p.listNumber ? p.listNumber.length : 0;
+      const indentOffset = idx === 0 && p.isFirstLineIndent ? 4 : 0;
+      const firstLineChars = Math.max(20, charsPerLine - indentOffset);
+      const len = prefixLen + seg.length;
+      if (len <= firstLineChars) {
+        totalLines += 1;
+      } else {
+        totalLines += 1 + Math.ceil((len - firstLineChars) / charsPerLine);
+      }
+    });
+    return Math.max(1, totalLines);
+  }
+
   let totalText = p.runs.map(r => r.text).join('');
   if (p.listNumber) {
     totalText = p.listNumber + totalText;
@@ -65,7 +91,7 @@ export function splitParagraphAtLine(
   targetLinesOnP1: number,
   charsPerLineP1: number
 ): { p1Part: LessonParagraph; p2Part: LessonParagraph } {
-  const fullText = p.runs.map(r => r.text).join('');
+  const fullText = p.runs.map(r => r.isLineBreak ? ' ' : r.text).join('');
   const indentOffset = p.isFirstLineIndent ? 4 : 0;
   const firstLineChars = Math.max(20, charsPerLineP1 - indentOffset);
   const approxChars = firstLineChars + Math.max(0, targetLinesOnP1 - 1) * charsPerLineP1;
@@ -90,7 +116,8 @@ export function splitParagraphAtLine(
     align: p.align,
     isFirstLineIndent: p.isFirstLineIndent,
     isList: p.isList,
-    listNumber: p.listNumber
+    listNumber: p.listNumber,
+    listLevel: p.listLevel
   };
 
   const p2Part: LessonParagraph = {
@@ -290,6 +317,7 @@ export function formatAndSplitLesson(
  * Smart formatting and cleanup for Sunday School lessons:
  * - turns **text** into bold, *text* into italic, <u>text</u> into underline, and cleans leftover symbols
  * - turns lines like "1." / "2." (or "a." / "b.") into proper numbered or lettered list (<ol> / <ol type="a">)
+ * - preserves real HTML <ol>/<ul> lists (with type, start, nested levels) and explicit docx alignment/indent metadata
  * - treats blank lines as paragraph breaks, and joins broken sentence lines into one paragraph
  * - keeps a subheading and its body text on the SAME line when they are in the same paragraph
  * - removes extra spaces, weird symbols, and applies alignment from Format Settings
@@ -321,8 +349,24 @@ export function cleanAndFormatLessonText(
     return res;
   }
 
+  function escapeTextNode(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  interface ExtractedBlock {
+    text: string;
+    rawListHtml?: string;
+    alignOverride?: 'left' | 'center' | 'right' | 'justify';
+    indent?: boolean;
+    manualList?: boolean;
+  }
+
   const isHtml = /<\/?[a-z][\s\S]*>/i.test(input);
-  let rawLines: string[] = [];
+  let extractedBlocks: ExtractedBlock[] = [];
 
   if (isHtml && typeof window !== 'undefined') {
     const parser = new DOMParser();
@@ -334,16 +378,20 @@ export function cleanAndFormatLessonText(
     const doc = parser.parseFromString(preCleaned, 'text/html');
     const body = doc.body;
 
-    function serializeNode(node: Node): string {
+    function serializeNode(node: Node, escapeText = false): string {
       if (node.nodeType === Node.TEXT_NODE) {
-        return node.textContent || '';
+        const raw = node.textContent || '';
+        return escapeText ? escapeTextNode(raw) : raw;
       }
       if (node.nodeType === Node.ELEMENT_NODE) {
         const el = node as HTMLElement;
         const tag = el.tagName.toLowerCase();
+        if (tag === 'br') {
+          return '<br>';
+        }
         let inner = '';
         for (let i = 0; i < el.childNodes.length; i++) {
-          inner += serializeNode(el.childNodes[i]);
+          inner += serializeNode(el.childNodes[i], escapeText);
         }
         if (!inner) return '';
 
@@ -360,46 +408,139 @@ export function cleanAndFormatLessonText(
       return '';
     }
 
-    const blocks: string[] = [];
+    function cleanListElement(listEl: HTMLElement): string {
+      const tag = listEl.tagName.toLowerCase() === 'ul' ? 'ul' : 'ol';
+      const attrs: string[] = [];
+      if (tag === 'ol') {
+        const typeAttr = (listEl.getAttribute('type') || '').trim();
+        if (/^[1aAiI]$/.test(typeAttr)) {
+          attrs.push(`type="${typeAttr}"`);
+        }
+        const startAttr = parseInt(listEl.getAttribute('start') || '', 10);
+        if (!Number.isNaN(startAttr) && startAttr > 1) {
+          attrs.push(`start="${startAttr}"`);
+        }
+      }
+
+      const itemsOut: string[] = [];
+      for (let i = 0; i < listEl.children.length; i++) {
+        const child = listEl.children[i] as HTMLElement;
+        const childTag = child.tagName.toLowerCase();
+        if (childTag === 'ol' || childTag === 'ul') {
+          itemsOut.push(cleanListElement(child));
+          continue;
+        }
+        if (childTag !== 'li') continue;
+
+        let inlineParts = '';
+        let nestedParts = '';
+
+        for (let j = 0; j < child.childNodes.length; j++) {
+          const liChild = child.childNodes[j];
+          if (liChild.nodeType === Node.ELEMENT_NODE) {
+            const liChildEl = liChild as HTMLElement;
+            const liChildTag = liChildEl.tagName.toLowerCase();
+            if (liChildTag === 'ol' || liChildTag === 'ul') {
+              nestedParts += cleanListElement(liChildEl);
+              continue;
+            }
+          }
+          inlineParts += serializeNode(liChild, true);
+        }
+
+        let cleanedInline = convertInlineMarkdown(inlineParts).replace(/\s{2,}/g, ' ').trim();
+        cleanedInline = cleanedInline.replace(/^(<br>)+|(<br>)+$/gi, '').trim();
+        if (!cleanedInline && !nestedParts) continue;
+
+        const docxAlign = child.getAttribute('data-docx-align');
+        const liStyleAlign =
+          docxAlign === 'left' || docxAlign === 'center' || docxAlign === 'right' || docxAlign === 'justify'
+            ? docxAlign
+            : undefined;
+        const liAttrs = liStyleAlign
+          ? ` style="text-align: ${liStyleAlign};" data-docx-align="${liStyleAlign}"`
+          : '';
+        const valueAttr = child.getAttribute('value');
+        const valStr = valueAttr && /^\d+$/.test(valueAttr) ? ` value="${valueAttr}"` : '';
+
+        itemsOut.push(`<li${valStr}${liAttrs}>${cleanedInline}${nestedParts}</li>`);
+      }
+
+      if (itemsOut.length === 0) return '';
+      const attrStr = attrs.length > 0 ? ' ' + attrs.join(' ') : '';
+      return `<${tag}${attrStr}>${itemsOut.join('')}</${tag}>`;
+    }
+
     function extractBlocks(parent: Node) {
       for (let i = 0; i < parent.childNodes.length; i++) {
         const child = parent.childNodes[i];
         if (child.nodeType === Node.TEXT_NODE) {
           const txt = child.textContent?.trim();
-          if (txt) blocks.push(txt);
+          if (txt) extractedBlocks.push({ text: txt });
         } else if (child.nodeType === Node.ELEMENT_NODE) {
           const el = child as HTMLElement;
           const tag = el.tagName.toLowerCase();
-          if (tag === 'p' || tag === 'div' || /^h[1-6]$/.test(tag) || tag === 'li' || tag === 'blockquote') {
-            const content = serializeNode(el).trim();
-            if (content) {
-              blocks.push(content);
+          if (tag === 'ul' || tag === 'ol') {
+            const cleanedList = cleanListElement(el);
+            if (cleanedList) {
+              extractedBlocks.push({ text: '', rawListHtml: cleanedList });
+            }
+          } else if (tag === 'p' || tag === 'div' || /^h[1-6]$/.test(tag) || tag === 'li' || tag === 'blockquote') {
+            const rawText = (el.textContent || '').replace(/\u00a0/g, ' ').trim();
+            if (!rawText) {
+              extractedBlocks.push({ text: '' });
             } else {
-              blocks.push(''); // blank line
+              const docxAlign = el.getAttribute('data-docx-align');
+              const alignOverride =
+                docxAlign === 'left' || docxAlign === 'center' || docxAlign === 'right' || docxAlign === 'justify'
+                  ? docxAlign
+                  : undefined;
+              const indent =
+                el.getAttribute('data-indent') === 'true' ||
+                el.classList.contains('indent') ||
+                (Boolean(el.style.textIndent) && el.style.textIndent !== '0' && el.style.textIndent !== '0px' && el.style.textIndent !== '0em');
+              const manualList = el.getAttribute('data-manual-list') === 'true';
+              const escapeText = Boolean(alignOverride || indent || manualList);
+
+              let content = serializeNode(el, escapeText).trim();
+              content = content.replace(/^(<br>)+|(<br>)+$/gi, '').trim();
+              if (content) {
+                extractedBlocks.push({
+                  text: content,
+                  alignOverride,
+                  indent,
+                  manualList
+                });
+              } else {
+                extractedBlocks.push({ text: '' });
+              }
             }
           } else if (tag === 'br') {
-            blocks.push('');
-          } else if (tag === 'ul' || tag === 'ol' || tag === 'table' || tag === 'tbody' || tag === 'article' || tag === 'section') {
+            extractedBlocks.push({ text: '' });
+          } else if (tag === 'table' || tag === 'tbody' || tag === 'article' || tag === 'section') {
             extractBlocks(el);
           } else {
             const content = serializeNode(el).trim();
-            if (content) blocks.push(content);
+            if (content) extractedBlocks.push({ text: content });
           }
         }
       }
     }
 
     extractBlocks(body);
-    rawLines = blocks;
   } else {
-    rawLines = input.split(/\r?\n/);
+    extractedBlocks = input.split(/\r?\n/).map(line => ({ text: line }));
   }
 
   interface ParagraphItem {
-    type: 'paragraph' | 'list' | 'blank';
+    type: 'paragraph' | 'list' | 'blank' | 'html-list';
     listType?: 'ol' | 'ol-a' | 'ul';
     listPrefix?: string;
     text: string;
+    rawListHtml?: string;
+    alignOverride?: 'left' | 'center' | 'right' | 'justify';
+    indent?: boolean;
+    manualList?: boolean;
   }
 
   // Regex to detect list prefix like "1.", "1)", "2.", "a.", "b.", "A.", "B.", "•", "-", "*"
@@ -409,25 +550,55 @@ export function cleanAndFormatLessonText(
 
   const paragraphs: ParagraphItem[] = [];
   let currentPara: string = '';
+  let currentMeta: { alignOverride?: 'left' | 'center' | 'right' | 'justify'; indent?: boolean; manualList?: boolean } = {};
 
   function flushCurrentPara() {
     if (currentPara.trim()) {
       paragraphs.push({
         type: 'paragraph',
-        text: currentPara.trim()
+        text: currentPara.trim(),
+        alignOverride: currentMeta.alignOverride,
+        indent: currentMeta.indent,
+        manualList: currentMeta.manualList
       });
       currentPara = '';
+      currentMeta = {};
     }
   }
 
-  for (let i = 0; i < rawLines.length; i++) {
-    const rawLine = rawLines[i].trim();
+  for (let i = 0; i < extractedBlocks.length; i++) {
+    const block = extractedBlocks[i];
+
+    if (block.rawListHtml) {
+      flushCurrentPara();
+      paragraphs.push({
+        type: 'html-list',
+        text: '',
+        rawListHtml: block.rawListHtml
+      });
+      continue;
+    }
+
+    const rawLine = block.text.trim();
 
     if (!rawLine) {
       flushCurrentPara();
       if (paragraphs.length > 0 && paragraphs[paragraphs.length - 1].type !== 'blank') {
         paragraphs.push({ type: 'blank', text: '' });
       }
+      continue;
+    }
+
+    // If this block is marked as hand-typed plain text numbering (e.g. "1." typed manually in Word), keep as paragraph
+    if (block.manualList) {
+      flushCurrentPara();
+      paragraphs.push({
+        type: 'paragraph',
+        text: rawLine,
+        alignOverride: block.alignOverride,
+        indent: block.indent,
+        manualList: true
+      });
       continue;
     }
 
@@ -454,16 +625,30 @@ export function cleanAndFormatLessonText(
       continue;
     }
 
+    // Blocks with explicit docx metadata (alignment / indent) stay as separate paragraphs
+    if (block.alignOverride || block.indent) {
+      flushCurrentPara();
+      paragraphs.push({
+        type: 'paragraph',
+        text: rawLine,
+        alignOverride: block.alignOverride,
+        indent: block.indent
+      });
+      continue;
+    }
+
     if (currentPara) {
-      if (headingRegex.test(rawLine)) {
+      if (headingRegex.test(rawLine) || currentMeta.alignOverride || currentMeta.indent) {
         flushCurrentPara();
         currentPara = rawLine;
+        currentMeta = { alignOverride: block.alignOverride, indent: block.indent };
       } else {
         // Same paragraph: join lines broken in the middle of a sentence or subheading with body
         currentPara += ' ' + rawLine;
       }
     } else {
       currentPara = rawLine;
+      currentMeta = { alignOverride: block.alignOverride, indent: block.indent };
     }
   }
 
@@ -480,6 +665,12 @@ export function cleanAndFormatLessonText(
   }
 
   for (const item of paragraphs) {
+    if (item.type === 'html-list' && item.rawListHtml) {
+      closeOpenList();
+      htmlOutput.push(item.rawListHtml);
+      continue;
+    }
+
     if (item.type === 'blank') {
       closeOpenList();
       htmlOutput.push('<p><br></p>');
@@ -509,7 +700,24 @@ export function cleanAndFormatLessonText(
     let content = convertInlineMarkdown(item.text);
     content = content.replace(/\s{2,}/g, ' ').trim();
 
-    htmlOutput.push(`<p style="text-align: ${alignment};">${content}</p>`);
+    const finalAlign = item.alignOverride || alignment;
+    const attrs: string[] = [];
+    const stylesList: string[] = [`text-align: ${finalAlign};`];
+
+    if (item.indent) {
+      attrs.push('class="indent"');
+      attrs.push('data-indent="true"');
+      stylesList.push('text-indent: 1.5em;');
+    }
+    if (item.alignOverride) {
+      attrs.push(`data-docx-align="${item.alignOverride}"`);
+    }
+    if (item.manualList) {
+      attrs.push('data-manual-list="true"');
+    }
+    attrs.push(`style="${stylesList.join(' ')}"`);
+
+    htmlOutput.push(`<p ${attrs.join(' ')}>${content}</p>`);
   }
 
   closeOpenList();

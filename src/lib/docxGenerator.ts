@@ -39,6 +39,7 @@ export interface TextRun {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  isLineBreak?: boolean;
 }
 
 export interface LessonParagraph {
@@ -48,6 +49,55 @@ export interface LessonParagraph {
   isBlankLine?: boolean;
   isList?: boolean;
   listNumber?: string;
+  listLevel?: number;
+}
+
+function toAlphaMarker(num: number, upper: boolean): string {
+  if (num <= 0) return String(num);
+  let n = num;
+  let out = '';
+  while (n > 0) {
+    n--;
+    out = String.fromCharCode(97 + (n % 26)) + out;
+    n = Math.floor(n / 26);
+  }
+  return upper ? out.toUpperCase() : out;
+}
+
+function toRomanMarker(num: number, upper: boolean): string {
+  if (num <= 0 || num >= 4000) return String(num);
+  const table: [number, string][] = [
+    [1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'],
+    [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'],
+    [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i'],
+  ];
+  let n = num;
+  let out = '';
+  for (const [val, sym] of table) {
+    while (n >= val) {
+      out += sym;
+      n -= val;
+    }
+  }
+  return upper ? out.toUpperCase() : out;
+}
+
+function formatListPrefix(
+  tag: 'ol' | 'ul',
+  typeAttr: string | null,
+  num: number,
+  level: number
+): string {
+  if (tag === 'ul') {
+    if (level === 1) return '◦ ';
+    if (level >= 2) return '▪ ';
+    return '• ';
+  }
+  if (typeAttr === 'a') return `${toAlphaMarker(num, false)}. `;
+  if (typeAttr === 'A') return `${toAlphaMarker(num, true)}. `;
+  if (typeAttr === 'i') return `${toRomanMarker(num, false)}. `;
+  if (typeAttr === 'I') return `${toRomanMarker(num, true)}. `;
+  return `${num}. `;
 }
 
 /**
@@ -67,6 +117,14 @@ export function parseHtmlToParagraphs(
 
   const paragraphs: LessonParagraph[] = [];
 
+  function resolveAlign(el: HTMLElement): 'left' | 'center' | 'right' | 'both' {
+    if (el.style.textAlign === 'center') return 'center';
+    if (el.style.textAlign === 'right') return 'right';
+    if (el.style.textAlign === 'left') return 'left';
+    if (el.style.textAlign === 'justify') return 'both';
+    return defaultAlign;
+  }
+
   function processNode(node: Node, currentRuns: TextRun[], state: { bold: boolean; italic: boolean; underline: boolean }) {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent || '';
@@ -85,6 +143,11 @@ export function parseHtmlToParagraphs(
       const el = node as HTMLElement;
       const tag = el.tagName.toLowerCase();
 
+      if (tag === 'br') {
+        currentRuns.push({ text: '', isLineBreak: true });
+        return;
+      }
+
       const newBold = state.bold || tag === 'b' || tag === 'strong' || el.style.fontWeight === 'bold';
       const newItalic = state.italic || tag === 'i' || tag === 'em' || el.style.fontStyle === 'italic';
       const newUnderline = state.underline || tag === 'u' || el.style.textDecoration.includes('underline');
@@ -92,11 +155,7 @@ export function parseHtmlToParagraphs(
       if (tag === 'p' || tag === 'div' || tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'li') {
         const pRuns: TextRun[] = [];
         const isIndent = el.classList.contains('indent') || el.style.textIndent !== '' || el.getAttribute('data-indent') === 'true';
-        let align = defaultAlign;
-        if (el.style.textAlign === 'center') align = 'center';
-        else if (el.style.textAlign === 'right') align = 'right';
-        else if (el.style.textAlign === 'left') align = 'left';
-        else if (el.style.textAlign === 'justify') align = 'both';
+        const align = resolveAlign(el);
 
         for (let i = 0; i < el.childNodes.length; i++) {
           processNode(el.childNodes[i], pRuns, { bold: newBold, italic: newItalic, underline: newUnderline });
@@ -123,6 +182,79 @@ export function parseHtmlToParagraphs(
     }
   }
 
+  function processListElement(listEl: HTMLElement, level: number) {
+    const tag = listEl.tagName.toLowerCase() as 'ol' | 'ul';
+    const typeAttr = listEl.getAttribute('type');
+    const startAttr = parseInt(listEl.getAttribute('start') || '1', 10);
+    let num = Number.isNaN(startAttr) || startAttr < 1 ? 1 : startAttr;
+    const clampedLevel = Math.min(2, Math.max(0, level));
+
+    for (let j = 0; j < listEl.children.length; j++) {
+      const child = listEl.children[j] as HTMLElement;
+      const childTag = child.tagName.toLowerCase();
+
+      if (childTag === 'ol' || childTag === 'ul') {
+        processListElement(child, level + 1);
+        continue;
+      }
+      if (childTag !== 'li') continue;
+
+      const valueAttr = child.getAttribute('value');
+      if (valueAttr !== null) {
+        const parsedVal = parseInt(valueAttr, 10);
+        if (!Number.isNaN(parsedVal) && parsedVal >= 1) {
+          num = parsedVal;
+        }
+      }
+
+      const pRuns: TextRun[] = [];
+      const nestedLists: HTMLElement[] = [];
+
+      for (let k = 0; k < child.childNodes.length; k++) {
+        const liChild = child.childNodes[k];
+        if (liChild.nodeType === Node.ELEMENT_NODE) {
+          const liChildTag = (liChild as HTMLElement).tagName.toLowerCase();
+          if (liChildTag === 'ol' || liChildTag === 'ul') {
+            nestedLists.push(liChild as HTMLElement);
+            continue;
+          }
+          if (liChildTag === 'p' || liChildTag === 'div') {
+            if (pRuns.length > 0 && !pRuns[pRuns.length - 1].isLineBreak) {
+              pRuns.push({ text: '', isLineBreak: true });
+            }
+            for (let m = 0; m < liChild.childNodes.length; m++) {
+              processNode(liChild.childNodes[m], pRuns, { bold: false, italic: false, underline: false });
+            }
+            continue;
+          }
+        }
+        processNode(liChild, pRuns, { bold: false, italic: false, underline: false });
+      }
+
+      // Trim trailing line breaks inside a list item
+      while (pRuns.length > 0 && pRuns[pRuns.length - 1].isLineBreak) {
+        pRuns.pop();
+      }
+
+      const prefix = formatListPrefix(tag, typeAttr, num++, clampedLevel);
+      const hasVisibleRuns = pRuns.some(r => !r.isLineBreak && r.text.trim().length > 0);
+
+      if (hasVisibleRuns || nestedLists.length === 0) {
+        paragraphs.push({
+          runs: pRuns,
+          align: resolveAlign(child),
+          isList: true,
+          listNumber: prefix,
+          listLevel: clampedLevel
+        });
+      }
+
+      for (const nested of nestedLists) {
+        processListElement(nested, level + 1);
+      }
+    }
+  }
+
   // Iterate top level children
   for (let i = 0; i < root.childNodes.length; i++) {
     const child = root.childNodes[i];
@@ -130,27 +262,7 @@ export function parseHtmlToParagraphs(
       const el = child as HTMLElement;
       const tag = el.tagName.toLowerCase();
       if (tag === 'ol' || tag === 'ul') {
-        const isAlpha = el.getAttribute('type') === 'a' || el.getAttribute('type') === 'A';
-        let num = 1;
-        for (let j = 0; j < el.children.length; j++) {
-          const li = el.children[j];
-          const pRuns: TextRun[] = [];
-          for (let k = 0; k < li.childNodes.length; k++) {
-            processNode(li.childNodes[k], pRuns, { bold: false, italic: false, underline: false });
-          }
-          const prefix = tag === 'ul'
-            ? '• '
-            : isAlpha
-              ? `${String.fromCharCode(96 + num++)}. `
-              : `${num++}. `;
-
-          paragraphs.push({
-            runs: pRuns,
-            align: defaultAlign,
-            isList: true,
-            listNumber: prefix
-          });
-        }
+        processListElement(el, 0);
         continue;
       }
     }
@@ -204,10 +316,11 @@ export function buildWordParagraphXml(
 
   const jcVal = p.align || 'both';
   const hasIndent = p.isFirstLineIndent && !forceNoIndent;
+  const listLeftTwips = 360 * ((p.listLevel || 0) + 1);
   const indXml = hasIndent
     ? `<w:ind w:firstLine="360"/>`
     : p.isList
-    ? `<w:ind w:left="360" w:hanging="360"/>`
+    ? `<w:ind w:left="${listLeftTwips}" w:hanging="360"/>`
     : `<w:ind w:firstLine="0"/>`;
 
   let runsXml = '';
@@ -224,6 +337,10 @@ export function buildWordParagraphXml(
   }
 
   for (const r of p.runs) {
+    if (r.isLineBreak) {
+      runsXml += `<w:r><w:br/></w:r>`;
+      continue;
+    }
     if (!r.text) continue;
     const rPrParts: string[] = [
       `<w:rFonts w:ascii="${escapeXml(fontName)}" w:hAnsi="${escapeXml(fontName)}"/>`,
