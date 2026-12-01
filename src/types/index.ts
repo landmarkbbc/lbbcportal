@@ -31,6 +31,7 @@ export interface AppSettings {
   accentColor: AccentColor;
   weekStartDay: WeekStartDay;
   timeFormat: TimeFormat;
+  viewerMode?: ViewerAccessMode;
   initialAccountCreated: boolean;
   updatedAt?: string;
 }

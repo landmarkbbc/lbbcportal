@@ -67,6 +67,7 @@ interface AuthContextType {
   isInitialSetup: boolean;
   publicBranding: PublicBranding;
   publicBrandingLoading: boolean;
+  publicBrandingServerVerified: boolean;
   publicBrandingExists: boolean;
   publicBrandingError: string | null;
   loginBackground: LoginBackgroundConfig;
@@ -147,6 +148,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   });
   const [publicBrandingLoading, setPublicBrandingLoading] = useState(true);
+  const [publicBrandingServerVerified, setPublicBrandingServerVerified] = useState(false);
   const [publicBrandingExists, setPublicBrandingExists] = useState(false);
   const [publicBrandingError, setPublicBrandingError] = useState<string | null>(null);
   const [loginBackground, setLoginBackground] = useState<LoginBackgroundConfig>(() =>
@@ -174,7 +176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isSecretary = Boolean(isSecretaryAccount && secretaryWorkspaceActive);
   const isViewer = !isSecretary;
 
-  const applyBrandingSnapshot = useCallback((exists: boolean, rawData?: Partial<PublicBranding>) => {
+  const applyBrandingSnapshot = useCallback((exists: boolean, rawData?: Partial<PublicBranding>, fromServer = false) => {
     if (exists && rawData) {
       const safeChurchName = isValidChurchName(rawData.churchName)
         ? rawData.churchName.trim()
@@ -231,22 +233,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPublicBranding(DEFAULT_PUBLIC_BRANDING);
       setPublicBrandingExists(false);
     }
+    setPublicBrandingServerVerified(fromServer);
     setPublicBrandingError(null);
     setPublicBrandingLoading(false);
   }, []);
 
   useEffect(() => {
+    let active = true;
     const brandingRef = doc(db, 'public_branding', 'app');
-    const unsubBranding = onSnapshot(brandingRef, (snapshot) => {
-      applyBrandingSnapshot(snapshot.exists(), snapshot.data() as Partial<PublicBranding> | undefined);
-    }, (err: any) => {
-      console.warn('Public branding snapshot check:', err);
-      setPublicBrandingError(err?.code || err?.message || 'Unable to read public_branding/app');
-      setPublicBrandingLoading(false);
-    });
+
+    getDocFromServer(brandingRef)
+      .then((snap) => {
+        if (!active) return;
+        applyBrandingSnapshot(snap.exists(), snap.data() as Partial<PublicBranding> | undefined, true);
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        console.warn('Public branding server read check:', err);
+        setPublicBrandingServerVerified(false);
+        setPublicBrandingError(err?.code || err?.message || 'Unable to read public_branding/app from server');
+        setPublicBrandingLoading(false);
+      });
+
+    const unsubBranding = onSnapshot(
+      brandingRef,
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!active) return;
+        // Never trust an initial or offline cached snapshot to reveal the passcode screen
+        if (snapshot.metadata.fromCache) return;
+        applyBrandingSnapshot(snapshot.exists(), snapshot.data() as Partial<PublicBranding> | undefined, true);
+      },
+      (err: any) => {
+        if (!active) return;
+        console.warn('Public branding snapshot check:', err);
+        setPublicBrandingServerVerified(false);
+        setPublicBrandingError(err?.code || err?.message || 'Unable to read public_branding/app');
+        setPublicBrandingLoading(false);
+      }
+    );
 
     const loginBgRef = doc(db, 'public_branding', 'login_background');
     const unsubLoginBg = onSnapshot(loginBgRef, (snapshot) => {
+      if (!active) return;
       if (snapshot.exists()) {
         const nextBg = normalizeLoginBackground(snapshot.data() as Partial<LoginBackgroundConfig>);
         setLoginBackground(nextBg);
@@ -325,6 +354,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     return () => {
+      active = false;
       unsubBranding();
       unsubLoginBg();
       unsubAuth();
@@ -332,7 +362,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [applyBrandingSnapshot, authEpoch]);
 
   useEffect(() => {
-    if (!currentUser || !currentUser.isAnonymous || publicBranding.viewerMode === 'open') {
+    if (
+      !publicBrandingServerVerified ||
+      !publicBrandingExists ||
+      publicBrandingError ||
+      !currentUser ||
+      !currentUser.isAnonymous ||
+      publicBranding.viewerMode === 'open'
+    ) {
       setViewerUnlockRecord(null);
       setViewerUnlockError(null);
       if (!currentUser || !currentUser.isAnonymous) {
@@ -367,12 +404,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       active = false;
       unsubUnlock();
     };
-  }, [currentUser, publicBranding.viewerMode, authEpoch]);
+  }, [
+    currentUser,
+    publicBranding.viewerMode,
+    publicBrandingServerVerified,
+    publicBrandingExists,
+    publicBrandingError,
+    authEpoch,
+  ]);
 
   const viewerUnlockChecking = useMemo(() => {
     if (isTransitioningAccess || loading || publicBrandingLoading) return true;
     if (isSecretary || isSecretaryAccount) return false;
-    if (publicBranding.viewerMode !== 'passcode') return false;
+    if (!publicBrandingServerVerified || publicBrandingError || !publicBrandingExists) return false;
+    if (publicBranding.viewerMode !== 'passcode' || !publicBranding.viewerPasscodeConfigured) return false;
     if (viewerPasscodeSubmitting) return false;
     if (!currentUser || !currentUser.isAnonymous) return false;
     return checkedUnlockUid !== currentUser.uid;
@@ -382,7 +427,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     publicBrandingLoading,
     isSecretary,
     isSecretaryAccount,
+    publicBrandingServerVerified,
+    publicBrandingError,
+    publicBrandingExists,
     publicBranding.viewerMode,
+    publicBranding.viewerPasscodeConfigured,
     viewerPasscodeSubmitting,
     currentUser,
     checkedUnlockUid,
@@ -391,10 +440,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const viewerUnlocked = useMemo(() => {
     if (isTransitioningAccess || loading || publicBrandingLoading) return false;
     if (isSecretaryAccount || !isViewer) return true;
+    if (!publicBrandingServerVerified || publicBrandingError || !publicBrandingExists) return false;
     if (publicBranding.viewerMode === 'open') return true;
+    if (!publicBranding.viewerPasscodeConfigured) return false;
     if (!currentUser || !currentUser.isAnonymous) return false;
     if (checkedUnlockUid !== currentUser.uid) return false;
-    if (!publicBranding.viewerPasscodeConfigured) return false;
     if (!viewerUnlockRecord) return false;
     const expectedVersion = publicBranding.viewerPasscodeVersion || 1;
     const recordVersion = typeof viewerUnlockRecord.passcodeVersion === 'number'
@@ -410,6 +460,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     publicBrandingLoading,
     isSecretaryAccount,
     isViewer,
+    publicBrandingServerVerified,
+    publicBrandingError,
+    publicBrandingExists,
     publicBranding.viewerMode,
     publicBranding.viewerPasscodeConfigured,
     publicBranding.viewerPasscodeVersion,
@@ -420,7 +473,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Open mode only: play welcome once per browser session (passcode mode triggers welcome strictly after a newly submitted correct code)
   useEffect(() => {
-    if (isTransitioningAccess || loading || publicBrandingLoading) return;
+    if (
+      isTransitioningAccess ||
+      loading ||
+      publicBrandingLoading ||
+      !publicBrandingServerVerified ||
+      publicBrandingError ||
+      !publicBrandingExists
+    ) {
+      return;
+    }
     if (isSecretary || isSecretaryAccount) {
       setViewerWelcomePending(false);
       return;
@@ -435,6 +497,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isTransitioningAccess,
     loading,
     publicBrandingLoading,
+    publicBrandingServerVerified,
+    publicBrandingError,
+    publicBrandingExists,
     publicBranding.viewerMode,
     isSecretary,
     isSecretaryAccount,
@@ -657,8 +722,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const prevUser = auth.currentUser;
       const wasSecretary = Boolean(prevUser && !prevUser.isAnonymous);
 
-      // Read viewer access settings in-memory before signing out (never persist to localStorage)
+      // Read authoritative viewer access settings in-memory before signing out (never persist to localStorage)
       if (wasSecretary) {
+        let settingsMode: 'open' | 'passcode' | null = null;
+        try {
+          let appSnap;
+          try {
+            appSnap = await getDocFromServer(doc(db, 'settings', 'app'));
+          } catch {
+            appSnap = await getDoc(doc(db, 'settings', 'app'));
+          }
+          if (appSnap.exists()) {
+            const appData = appSnap.data() as Partial<AppSettings>;
+            if (appData.viewerMode === 'open' || appData.viewerMode === 'passcode') {
+              settingsMode = appData.viewerMode;
+            }
+          }
+        } catch {
+          // Fall back gracefully
+        }
+
         try {
           let cfgSnap;
           try {
@@ -668,14 +751,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           if (cfgSnap.exists()) {
             const cfg = cfgSnap.data() as Partial<ViewerSettings>;
-            logoutViewerMode = cfg.mode === 'open' ? 'open' : 'passcode';
+            const cfgMode = cfg.mode === 'open' ? 'open' : 'passcode';
+            logoutViewerMode = settingsMode ?? cfgMode;
             logoutPasscodeVersion = typeof cfg.passcodeVersion === 'number' ? cfg.passcodeVersion : 1;
             if (logoutViewerMode === 'passcode' && typeof cfg.passcode === 'string' && /^\d{6}$/.test(cfg.passcode)) {
               logoutPasscode = cfg.passcode;
             }
+          } else if (settingsMode) {
+            logoutViewerMode = settingsMode;
           }
         } catch {
-          // Fall back gracefully if offline
+          if (settingsMode) {
+            logoutViewerMode = settingsMode;
+          }
         }
       }
 
@@ -690,6 +778,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setViewerUnlockError(null);
       setAuthError(null);
       setAnonymousAuthDisabled(false);
+      setPublicBrandingServerVerified(false);
+      setPublicBrandingError(null);
+      setPublicBrandingLoading(true);
 
       if (typeof window !== 'undefined') {
         try {
@@ -704,10 +795,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       await signOut(auth);
 
-      let latestBrandingMode: 'open' | 'passcode' = publicBranding.viewerMode;
+      let latestBrandingMode: 'open' | 'passcode' | null = null;
       try {
         const brandSnap = await getDocFromServer(doc(db, 'public_branding', 'app'));
-        applyBrandingSnapshot(brandSnap.exists(), brandSnap.data() as Partial<PublicBranding> | undefined);
+        applyBrandingSnapshot(brandSnap.exists(), brandSnap.data() as Partial<PublicBranding> | undefined, true);
         if (brandSnap.exists()) {
           const rawBrand = brandSnap.data() as Partial<PublicBranding>;
           latestBrandingMode = rawBrand.viewerMode === 'open' ? 'open' : 'passcode';
@@ -715,8 +806,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             logoutPasscodeVersion = rawBrand.viewerPasscodeVersion;
           }
         }
-      } catch {
-        // Keep existing snapshot if offline
+      } catch (err: any) {
+        setPublicBrandingServerVerified(false);
+        setPublicBrandingError(err?.code || err?.message || 'Unable to verify public_branding/app from server');
+        setPublicBrandingLoading(false);
       }
 
       const resolvedMode = logoutViewerMode ?? latestBrandingMode;
@@ -735,7 +828,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setViewerUnlockError(null);
               setCheckedUnlockUid(anonUser.uid);
             } catch {
-              // Last resort: fall back to the code screen if automatic unlock fails
+              // Last resort: fall back to the code screen only when server verified passcode mode
               setViewerUnlockRecord(null);
               setCheckedUnlockUid(anonUser.uid);
             }
@@ -770,14 +863,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthError(null);
     setPublicBrandingError(null);
     setViewerUnlockError(null);
+    setPublicBrandingLoading(true);
+    setPublicBrandingServerVerified(false);
     try {
+      let latestMode: 'open' | 'passcode' | null = null;
+      try {
+        const brandSnap = await getDocFromServer(doc(db, 'public_branding', 'app'));
+        applyBrandingSnapshot(brandSnap.exists(), brandSnap.data() as Partial<PublicBranding> | undefined, true);
+        if (brandSnap.exists()) {
+          const rawBrand = brandSnap.data() as Partial<PublicBranding>;
+          latestMode = rawBrand.viewerMode === 'open' ? 'open' : 'passcode';
+        }
+      } catch (err: any) {
+        setPublicBrandingServerVerified(false);
+        setPublicBrandingError(err?.code || err?.message || 'Unable to read public_branding/app');
+        setPublicBrandingLoading(false);
+      }
+
       if (auth.currentUser) {
         await auth.currentUser.getIdToken(true);
         const resolved = resolveUserRole(auth.currentUser);
         setRole(resolved);
         setCurrentUser(auth.currentUser);
 
-        if (auth.currentUser.isAnonymous && publicBranding.viewerMode !== 'open') {
+        if (auth.currentUser.isAnonymous && latestMode === 'passcode') {
           try {
             const snap = await getDocFromServer(doc(db, 'viewer_unlocks', auth.currentUser.uid));
             setViewerUnlockRecord(snap.exists() ? (snap.data() as ViewerUnlockRecord) : null);
@@ -788,20 +897,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
       }
-      try {
-        const brandSnap = await getDocFromServer(doc(db, 'public_branding', 'app'));
-        applyBrandingSnapshot(brandSnap.exists(), brandSnap.data() as Partial<PublicBranding> | undefined);
-      } catch (err: any) {
-        setPublicBrandingError(err?.code || err?.message || 'Unable to read public_branding/app');
-        setPublicBrandingLoading(false);
-      }
     } catch (err: any) {
       console.warn('Auth recheck warning:', err);
     } finally {
       setLoading(false);
       setAuthEpoch(e => e + 1);
     }
-  }, [applyBrandingSnapshot, publicBranding.viewerMode]);
+  }, [applyBrandingSnapshot]);
 
   const changePassword = async (newPassword: string) => {
     if (!auth.currentUser || auth.currentUser.isAnonymous) throw new Error('Not logged in as secretary');
@@ -828,6 +930,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isInitialSetup,
     publicBranding,
     publicBrandingLoading,
+    publicBrandingServerVerified,
     publicBrandingExists,
     publicBrandingError,
     loginBackground,

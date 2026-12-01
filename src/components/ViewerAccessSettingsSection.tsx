@@ -54,6 +54,7 @@ export const ViewerAccessSettingsSection: React.FC<ViewerAccessSettingsSectionPr
 }) => {
   const { publicBranding, publicBrandingExists } = useAuth();
   const {
+    settings,
     viewerSettings,
     updateViewerSettings,
     rebuildPeoplePublic,
@@ -71,36 +72,42 @@ export const ViewerAccessSettingsSection: React.FC<ViewerAccessSettingsSectionPr
   const [rebuildSuccessMsg, setRebuildSuccessMsg] = useState<string | null>(null);
 
   const hasValidPasscode = /^\d{6}$/.test(viewerSettings.passcode || '');
+  const effectiveSavedMode =
+    settings.viewerMode === 'open' || settings.viewerMode === 'passcode'
+      ? settings.viewerMode
+      : viewerSettings.mode;
 
   const savedChoice: ViewerAccessCardChoice =
-    viewerSettings.mode === 'open'
+    effectiveSavedMode === 'open'
       ? 'open'
       : viewerSettings.passcodeKind === 'custom'
         ? 'custom'
         : 'random';
 
   const activeChoice: ViewerAccessCardChoice =
-    viewerSettings.mode === 'open' && !hasValidPasscode && pendingOpenSwitchKind
+    effectiveSavedMode === 'open' && !hasValidPasscode && pendingOpenSwitchKind
       ? pendingOpenSwitchKind
       : savedChoice;
 
   useEffect(() => {
-    if (viewerSettings.mode === 'passcode' || hasValidPasscode) {
+    if (effectiveSavedMode === 'passcode' || hasValidPasscode) {
       setPendingOpenSwitchKind(null);
     }
-  }, [viewerSettings.mode, hasValidPasscode]);
+  }, [effectiveSavedMode, hasValidPasscode]);
 
   const handleSelectOpen = async () => {
     if (savingViewerSettings) return;
     setPasscodeError(null);
     setPendingOpenSwitchKind(null);
     const expectedVersion = typeof viewerSettings.passcodeVersion === 'number' ? viewerSettings.passcodeVersion : 1;
-    const publicOpenInSync =
+    const allOpenInSync =
+      settings.viewerMode === 'open' &&
+      viewerSettings.mode === 'open' &&
       publicBrandingExists &&
       publicBranding.viewerMode === 'open' &&
       publicBranding.viewerPasscodeConfigured === hasValidPasscode &&
       publicBranding.viewerPasscodeVersion === expectedVersion;
-    if (viewerSettings.mode === 'open' && publicOpenInSync) return;
+    if (allOpenInSync) return;
     setSavingViewerSettings(true);
     try {
       await updateViewerSettings({ mode: 'open' });
@@ -114,19 +121,22 @@ export const ViewerAccessSettingsSection: React.FC<ViewerAccessSettingsSectionPr
     setPasscodeError(null);
 
     // If switching from Open and no 6-digit code exists yet, wait until Generate or Save code completes
-    if (viewerSettings.mode === 'open' && !hasValidPasscode) {
+    if (effectiveSavedMode === 'open' && !hasValidPasscode) {
       setPendingOpenSwitchKind(kind);
       return;
     }
 
     setPendingOpenSwitchKind(null);
     const expectedVersion = typeof viewerSettings.passcodeVersion === 'number' ? viewerSettings.passcodeVersion : 1;
-    const publicPasscodeInSync =
+    const allPasscodeInSync =
+      settings.viewerMode === 'passcode' &&
+      viewerSettings.mode === 'passcode' &&
+      savedChoice === kind &&
       publicBrandingExists &&
       publicBranding.viewerMode === 'passcode' &&
       publicBranding.viewerPasscodeConfigured === hasValidPasscode &&
       publicBranding.viewerPasscodeVersion === expectedVersion;
-    if (viewerSettings.mode === 'passcode' && savedChoice === kind && publicPasscodeInSync) {
+    if (allPasscodeInSync) {
       return;
     }
 

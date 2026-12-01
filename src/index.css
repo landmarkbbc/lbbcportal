@@ -1426,3 +1426,40 @@ button:not(:disabled):not([class*="cal-day-cell"]):not([class*="active:scale-"])
 .forerunner-editor-content li {
   margin-bottom: 0.15rem;
 }
+
+/* ================= SECRETARY MOBILE SIDE PANEL DRAWER ================= */
+.secretary-drawer-backdrop {
+  transition: opacity 250ms ease;
+}
+
+.secretary-drawer-panel {
+  transition: transform 250ms ease;
+}
+
+.secretary-drawer-panel[data-open="false"] {
+  transform: translateX(100%);
+}
+
+.secretary-drawer-panel[data-open="true"] {
+  transform: translateX(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .secretary-drawer-backdrop {
+    transition: opacity 150ms ease;
+  }
+
+  .secretary-drawer-panel {
+    transition: opacity 150ms ease;
+    transform: none !important;
+  }
+
+  .secretary-drawer-panel[data-open="false"] {
+    opacity: 0;
+  }
+
+  .secretary-drawer-panel[data-open="true"] {
+    opacity: 1;
+  }
+}
+

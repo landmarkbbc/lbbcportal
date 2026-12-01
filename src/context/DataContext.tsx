@@ -368,6 +368,13 @@ function toPersonPublic(person: {
 
 function buildPublicBrandingPayload(appSettings: AppSettings, vSettings: ViewerSettings): PublicBranding {
   const normalized = normalizeAppearance(appSettings.theme, appSettings.colorScheme);
+  const resolvedViewerMode: ViewerAccessMode =
+    appSettings.viewerMode === 'open' || appSettings.viewerMode === 'passcode'
+      ? appSettings.viewerMode
+      : vSettings.mode === 'open'
+        ? 'open'
+        : 'passcode';
+
   return {
     churchName: appSettings.churchName || 'Our Church',
     churchLogo: appSettings.churchLogo || '',
@@ -392,7 +399,7 @@ function buildPublicBrandingPayload(appSettings: AppSettings, vSettings: ViewerS
     timeFormat: appSettings.timeFormat || '12h',
     showDailyVerse: appSettings.showDailyVerse !== false,
     initialAccountCreated: appSettings.initialAccountCreated !== false,
-    viewerMode: vSettings.mode === 'open' ? 'open' : 'passcode',
+    viewerMode: resolvedViewerMode,
     viewerPasscodeConfigured: typeof vSettings.passcode === 'string' && /^\d{6}$/.test(vSettings.passcode),
     viewerPasscodeVersion: typeof vSettings.passcodeVersion === 'number' ? vSettings.passcodeVersion : 1,
     viewerIdleMinutes: normalizeIdleMinutes(vSettings.viewerIdleMinutes, 30),
@@ -561,6 +568,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [collectionErrors, setCollectionErrors] = useState<Record<string, string>>({});
   const [subscriptionEpoch, setSubscriptionEpoch] = useState<number>(0);
 
+  const hasSyncedViewerModeRef = React.useRef(false);
   const hasSyncedPublicBrandingRef = React.useRef(false);
   const hasSyncedPeoplePublicRef = React.useRef(false);
   const publicBrandingSyncInFlightRef = React.useRef<Promise<void> | null>(null);
@@ -817,6 +825,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     if (!isSecretary) {
+      hasSyncedViewerModeRef.current = false;
       hasSyncedPublicBrandingRef.current = false;
       hasSyncedPeoplePublicRef.current = false;
     }
@@ -1075,6 +1084,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ? clampHeroBrightness(data.lessonsHeroBrightness)
               : undefined,
             showDailyVerse: data.showDailyVerse ?? true,
+            viewerMode: data?.viewerMode === 'open'
+              ? 'open'
+              : data?.viewerMode === 'passcode'
+                ? 'passcode'
+                : undefined,
           });
         }
       },
@@ -1371,13 +1385,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (
       !isSecretary ||
       publicBrandingLoading ||
-      !publicBannerLoaded ||
-      !publicLessonsBannerLoaded ||
-      !publicPastorsHeartLoaded ||
       !loadedCollections.settings ||
-      !loadedCollections.banner ||
-      !loadedCollections.lessonsBanner ||
-      !loadedCollections.pastorsHeartBanner ||
       !loadedCollections.viewerSettings
     ) {
       return;
@@ -1391,14 +1399,62 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (publicBrandingSyncInFlightRef.current) {
       await publicBrandingSyncInFlightRef.current;
-      return;
     }
 
     const runSync = async () => {
       try {
-        const desired = buildPublicBrandingPayload(settings, viewerSettings);
+        const hasExplicitSettingsMode =
+          settings.viewerMode === 'open' || settings.viewerMode === 'passcode';
+        const authoritativeMode: ViewerAccessMode = hasExplicitSettingsMode
+          ? settings.viewerMode!
+          : viewerSettings.mode === 'open'
+            ? 'open'
+            : 'passcode';
+
         const writes: Promise<void>[] = [];
 
+        if (!hasExplicitSettingsMode) {
+          writes.push(
+            setDoc(
+              doc(db, 'settings', 'app'),
+              { viewerMode: authoritativeMode },
+              { merge: true }
+            ).catch((err) => {
+              console.warn('Settings viewerMode init warning:', err);
+            })
+          );
+        }
+
+        const effectiveViewerSettings: ViewerSettings = {
+          mode: authoritativeMode,
+          passcode: typeof viewerSettings.passcode === 'string' ? viewerSettings.passcode : '',
+          passcodeVersion: typeof viewerSettings.passcodeVersion === 'number' ? viewerSettings.passcodeVersion : 1,
+          ...(viewerSettings.passcodeKind ? { passcodeKind: viewerSettings.passcodeKind } : {}),
+          secretaryIdleMinutes: normalizeIdleMinutes(viewerSettings.secretaryIdleMinutes, 60),
+          viewerIdleMinutes: normalizeIdleMinutes(viewerSettings.viewerIdleMinutes, 30),
+          updatedAt: viewerSettings.updatedAt,
+        };
+
+        if (viewerSettings.mode !== authoritativeMode) {
+          writes.push(
+            setDoc(
+              doc(db, 'viewer_settings', 'config'),
+              sanitizeForFirestore({
+                ...effectiveViewerSettings,
+                updatedAt: new Date().toISOString(),
+              })
+            ).catch((err) => {
+              console.warn('Viewer settings mode sync warning:', err);
+            })
+          );
+        }
+
+        const effectiveSettings: AppSettings = {
+          ...settings,
+          viewerMode: authoritativeMode,
+        };
+
+        const desired = buildPublicBrandingPayload(effectiveSettings, effectiveViewerSettings);
         if (isPublicBrandingOutOfSync(publicBranding, publicBrandingExists, desired)) {
           writes.push(
             setDoc(doc(db, 'public_branding', 'app'), sanitizeForFirestore(desired)).catch((err) => {
@@ -1409,6 +1465,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const bannerReadKey = `${APP_COLLECTIONS.settings.id}/banner`;
         if (
+          publicBannerLoaded &&
+          loadedCollections.banner &&
           !(bannerReadKey in collectionErrors) &&
           !('public_branding/banner' in collectionErrors) &&
           bannerImage !== publicBannerImage
@@ -1425,6 +1483,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const lessonsBannerReadKey = `${APP_COLLECTIONS.settings.id}/lessons_banner`;
         if (
+          publicLessonsBannerLoaded &&
+          loadedCollections.lessonsBanner &&
           !(lessonsBannerReadKey in collectionErrors) &&
           !('public_branding/lessons_banner' in collectionErrors) &&
           lessonsBannerImage !== publicLessonsBannerImage
@@ -1441,6 +1501,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const pastorsHeartReadKey = `${APP_COLLECTIONS.settings.id}/pastors_heart`;
         if (
+          publicPastorsHeartLoaded &&
+          loadedCollections.pastorsHeartBanner &&
           !(pastorsHeartReadKey in collectionErrors) &&
           !('public_branding/pastors_heart' in collectionErrors) &&
           pastorsHeartImage !== publicPastorsHeartImage
@@ -1489,7 +1551,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     publicPastorsHeartImage,
   ]);
 
-  // Self-heal public_branding on Secretary sign-in (writes public_branding only when fields differ, never touches settings/app or viewer_settings/config)
+  // Immediately align viewerMode across settings/app, viewer_settings/config, and public_branding/app on Secretary sign-in
+  useEffect(() => {
+    if (
+      !isSecretary ||
+      publicBrandingLoading ||
+      !loadedCollections.settings ||
+      !loadedCollections.viewerSettings
+    ) {
+      return;
+    }
+    if (hasSyncedViewerModeRef.current) return;
+    hasSyncedViewerModeRef.current = true;
+    void syncPublicBrandingIfNeeded();
+  }, [
+    isSecretary,
+    publicBrandingLoading,
+    loadedCollections.settings,
+    loadedCollections.viewerSettings,
+    syncPublicBrandingIfNeeded,
+  ]);
+
+  // Self-heal public_branding (including banners) on Secretary sign-in once all banner collections load
   useEffect(() => {
     if (
       !isSecretary ||
@@ -1611,16 +1694,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      const updated = {
+      const resolvedMode: ViewerAccessMode =
+        newSettings.viewerMode === 'open' || newSettings.viewerMode === 'passcode'
+          ? newSettings.viewerMode
+          : baseSettings.viewerMode === 'open' || baseSettings.viewerMode === 'passcode'
+            ? baseSettings.viewerMode
+            : activeViewerSettings.mode === 'open'
+              ? 'open'
+              : 'passcode';
+
+      const now = new Date().toISOString();
+      const updated: AppSettings = {
         ...baseSettings,
         ...newSettings,
-        updatedAt: new Date().toISOString()
+        viewerMode: resolvedMode,
+        updatedAt: now
       };
+      const syncedViewerSettings: ViewerSettings =
+        activeViewerSettings.mode === resolvedMode
+          ? activeViewerSettings
+          : {
+              ...activeViewerSettings,
+              mode: resolvedMode,
+              updatedAt: now,
+            };
+
       const batch = writeBatch(db);
       batch.set(doc(db, 'settings', 'app'), sanitizeForFirestore(updated), { merge: true });
+      if (activeViewerSettings.mode !== resolvedMode) {
+        batch.set(doc(db, 'viewer_settings', 'config'), sanitizeForFirestore(syncedViewerSettings));
+      }
       batch.set(
         doc(db, 'public_branding', 'app'),
-        sanitizeForFirestore(buildPublicBrandingPayload(updated, activeViewerSettings))
+        sanitizeForFirestore(buildPublicBrandingPayload(updated, syncedViewerSettings))
       );
       await batch.commit();
     });
@@ -1739,6 +1845,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               theme: normalized.theme,
               colorScheme: normalized.colorScheme,
               accentColor: normalizeAccentColor(data?.accentColor, 'red'),
+              viewerMode: data?.viewerMode === 'open'
+                ? 'open'
+                : data?.viewerMode === 'passcode'
+                  ? 'passcode'
+                  : undefined,
             };
           }
         } catch {
@@ -1746,11 +1857,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
+      const resolvedMode: ViewerAccessMode =
+        updates.mode ??
+        (activeSettings.viewerMode === 'open' || activeSettings.viewerMode === 'passcode'
+          ? activeSettings.viewerMode
+          : nextMode);
+
+      const finalViewerSettings: ViewerSettings = {
+        ...nextViewerSettings,
+        mode: resolvedMode,
+      };
+
+      const syncedSettings: AppSettings = {
+        ...activeSettings,
+        viewerMode: resolvedMode,
+      };
+
       const batch = writeBatch(db);
-      batch.set(doc(db, 'viewer_settings', 'config'), sanitizeForFirestore(nextViewerSettings));
+      batch.set(doc(db, 'viewer_settings', 'config'), sanitizeForFirestore(finalViewerSettings));
+      if (activeSettings.viewerMode !== resolvedMode) {
+        batch.set(
+          doc(db, 'settings', 'app'),
+          { viewerMode: resolvedMode, updatedAt: finalViewerSettings.updatedAt },
+          { merge: true }
+        );
+      }
       batch.set(
         doc(db, 'public_branding', 'app'),
-        sanitizeForFirestore(buildPublicBrandingPayload(activeSettings, nextViewerSettings))
+        sanitizeForFirestore(buildPublicBrandingPayload(syncedSettings, finalViewerSettings))
       );
       await batch.commit();
     });

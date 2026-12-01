@@ -39,6 +39,7 @@ import { ViewerBottomNav } from './components/ViewerBottomNav';
 import { ViewerFooterAndLogin } from './components/ViewerFooterAndLogin';
 import { ViewerSwipeContainer } from './components/ViewerSwipeContainer';
 import { ViewerPasscodeScreen } from './components/ViewerPasscodeScreen';
+import { ViewerLoadingScreen } from './components/ViewerLoadingScreen';
 import { SecretSecretaryLoginController } from './components/SecretSecretaryLoginController';
 
 const VIEWER_ALLOWED_TABS = new Set([
@@ -131,6 +132,8 @@ function AppContent() {
     isSecretaryAccount,
     publicBranding,
     publicBrandingLoading,
+    publicBrandingServerVerified,
+    publicBrandingExists,
     publicBrandingError,
     viewerUnlocked,
     viewerUnlockChecking,
@@ -237,9 +240,56 @@ function AppContent() {
     isViewer &&
     !isSecretaryAccount &&
     !publicBrandingLoading &&
+    publicBrandingServerVerified &&
+    !publicBrandingError &&
+    publicBrandingExists &&
     publicBranding.viewerMode === 'passcode' &&
+    publicBranding.viewerPasscodeConfigured &&
     !viewerPasscodeSubmitting &&
     viewerUnlockChecking
+  );
+
+  const brandingUnknownOrFailed = Boolean(
+    isViewer &&
+    !isSecretaryAccount &&
+    !publicBrandingLoading &&
+    (!publicBrandingServerVerified || Boolean(publicBrandingError) || !publicBrandingExists)
+  );
+
+  const passcodeConfigMissing = Boolean(
+    isViewer &&
+    !isSecretaryAccount &&
+    publicBrandingServerVerified &&
+    !publicBrandingError &&
+    publicBrandingExists &&
+    publicBranding.viewerMode === 'passcode' &&
+    !publicBranding.viewerPasscodeConfigured
+  );
+
+  const viewerOpenDataFailed = Boolean(
+    isViewer &&
+    !isSecretaryAccount &&
+    publicBrandingServerVerified &&
+    !publicBrandingError &&
+    publicBrandingExists &&
+    publicBranding.viewerMode === 'open' &&
+    !loading &&
+    !dataLoading.initial &&
+    (!currentUser || Object.keys(collectionErrors).length > 0)
+  );
+
+  const canShowPasscodeScreen = Boolean(
+    isViewer &&
+    !isSecretaryAccount &&
+    !loading &&
+    !publicBrandingLoading &&
+    publicBrandingServerVerified &&
+    !publicBrandingError &&
+    publicBrandingExists &&
+    publicBranding.viewerMode === 'passcode' &&
+    publicBranding.viewerPasscodeConfigured &&
+    !checkingPasscodeUnlock &&
+    !viewerUnlocked
   );
 
   const isAppLoading =
@@ -248,8 +298,10 @@ function AppContent() {
     checkingPasscodeUnlock ||
     (Boolean(currentUser) && (!isViewer || viewerUnlocked) && dataLoading.initial);
 
+  const isWaitingForLoad = isAppLoading || brandingUnknownOrFailed || passcodeConfigMissing;
+
   useEffect(() => {
-    if (!isAppLoading) {
+    if (!isWaitingForLoad) {
       setLoadingTimedOut(false);
       setRetryingLoad(false);
       return;
@@ -258,10 +310,10 @@ function AppContent() {
     setLoadingTimedOut(false);
     const timer = setTimeout(() => {
       setLoadingTimedOut(true);
-    }, 12000);
+    }, isViewer ? 8000 : 12000);
 
     return () => clearTimeout(timer);
-  }, [isAppLoading, timeoutCycle]);
+  }, [isWaitingForLoad, isViewer, timeoutCycle]);
 
   const diagnosticParts: string[] = [];
   if (loading) diagnosticParts.push('auth session');
@@ -300,7 +352,21 @@ function AppContent() {
     !loadingTimedOut
   );
 
-  if (isAppLoading && !showViewerWelcome) {
+  if ((isAppLoading && !showViewerWelcome) || brandingUnknownOrFailed || passcodeConfigMissing) {
+    if (isViewer) {
+      return (
+        <>
+          <ViewerLoadingScreen
+            variant="loading"
+            showRetry={loadingTimedOut || Boolean(publicBrandingError)}
+            retrying={retryingLoad}
+            onRetry={handleRetryLoading}
+          />
+          <SecretSecretaryLoginController />
+        </>
+      );
+    }
+
     if (loadingTimedOut) {
       return (
         <div className="min-h-screen w-full flex items-center justify-center p-4 bg-canvas text-main">
@@ -342,7 +408,7 @@ function AppContent() {
       );
     }
 
-    if (isViewer || loading || publicBrandingLoading) {
+    if (loading || publicBrandingLoading) {
       return (
         <div
           className="min-h-[100dvh] w-full bg-white"
@@ -355,7 +421,35 @@ function AppContent() {
     return <PageLoading fullScreen label="Loading..." />;
   }
 
+  if (viewerOpenDataFailed) {
+    return (
+      <>
+        <ViewerLoadingScreen
+          variant="open-error"
+          showRetry={true}
+          retrying={retryingLoad}
+          onRetry={handleRetryLoading}
+        />
+        <SecretSecretaryLoginController />
+      </>
+    );
+  }
+
   if (isViewer && !viewerUnlocked) {
+    if (!canShowPasscodeScreen) {
+      return (
+        <>
+          <ViewerLoadingScreen
+            variant="loading"
+            showRetry={loadingTimedOut || Boolean(publicBrandingError)}
+            retrying={retryingLoad}
+            onRetry={handleRetryLoading}
+          />
+          <SecretSecretaryLoginController />
+        </>
+      );
+    }
+
     return (
       <>
         <ViewerPasscodeScreen />
